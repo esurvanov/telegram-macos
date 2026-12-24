@@ -43,10 +43,15 @@ private func communityViewSnapshot(context: any AccountContextProtocol, communit
         return combineLatest(peers, data, previews) |> map { ($0.compactMapValues { $0 }, $1.compactMapValues { communityMemberCount($0) }, $2) }
     }
     let requests = CommunityMemberCountRequests()
+    let preload = CommunityHistoryPreload { [account = context.account] in account.addAdditionalPreloadHistoryPeerId(peerId: $0) }
     return combineLatest(peer, cached, linked) |> beforeNext { _, data, linked in
         guard refresh else { return }
         requests.next(data, peers: linked.0).forEach { context.account.viewTracker.forceUpdateCachedPeerData(peerId: $0) }
-    } |> map { peer, data, linked in
+        preload.update(data?.peerIdsToPreload(linked.0) { id in
+            let preview = linked.2[id]
+            return ((preview?.readCounters.count ?? 0) > 0, preview?.messages.first?.timestamp ?? 0)
+        } ?? [])
+    } |> afterDisposed { preload.update([]) } |> map { peer, data, linked in
         let community: TelegramCommunity? = if case let .community(value) = peer { value } else { nil }
         return CommunityViewSnapshot(community: community, cachedData: data, peers: linked.0, memberCounts: linked.1, previews: linked.2)
     }
