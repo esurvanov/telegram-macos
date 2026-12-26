@@ -21,12 +21,12 @@ jobs:
         with: { path: "app/core-xprojects/calls/build\napp/core-xprojects/ffmpeg/build", key: 'calls-1-7451ff602d2493ed114f3c6675afcc08e84a2227', fail-on-cache-miss: true }
       - uses: actions/cache/restore@v4
         with: { path: app/packages/TelegramHost/.build, key: 'app-1-${{ env.SOURCE }}-x', restore-keys: 'app-1-${{ env.SOURCE }}-' }
-      - id: parts
-        uses: actions/cache/restore@v4
-        with: &parts { path: app/packages/Loom/Devkit/gpui/target/release/libloom_gpui.so, key: 'parts-1-${{ env.SOURCE }}' }
       - name: prepare
         working-directory: app
         run: ../trial/prepare.sh swift
+      - id: parts
+        uses: actions/cache/restore@v4
+        with: &parts { path: app/packages/Loom/Devkit/gpui/target/release/libloom_gpui.so, key: 'parts-1-${{ env.SOURCE }}' }
       - name: parts
         working-directory: app
         run: python3 -B ../trial/parts.py
