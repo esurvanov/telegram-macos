@@ -14,7 +14,7 @@ def test(name):
     return result.returncode
 if test("with the fix"): sys.exit(1)
 source = rows.read_text()
-broken = source.replace("order.dropFirst(start).prefix(preloadLimit)", "order.prefix(preloadLimit)")
+broken = source.replace("Array(order.dropFirst(start).lazy", "Array(order.lazy")
 assert broken != source
 rows.write_text(broken)
 sys.exit(0 if test("fix taken out") else 1)
