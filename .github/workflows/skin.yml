@@ -1,6 +1,6 @@
 name: Skin on Linux, trial
 on:
-  push: { branches: [try-linux-app], paths: [look-skin.sh, parts.py, .github/workflows/skin.yml] }
+  push: { branches: [try-linux-app], paths: [look-skin.sh, parts.py, prepare-run.sh, .github/workflows/skin.yml] }
 permissions: { contents: read }
 concurrency: { group: linux-skin, cancel-in-progress: true }
 defaults: { run: { shell: bash } }
@@ -21,21 +21,33 @@ jobs:
         with: { path: "app/core-xprojects/calls/build\napp/core-xprojects/ffmpeg/build", key: 'calls-1-7451ff602d2493ed114f3c6675afcc08e84a2227', fail-on-cache-miss: true }
       - uses: actions/cache/restore@v4
         with: { path: app/packages/TelegramHost/.build, key: 'app-1-${{ env.SOURCE }}-x', restore-keys: 'app-1-${{ env.SOURCE }}-' }
+      - id: known
+        uses: actions/cache/restore@v4
+        with: { path: &run "~/swift-run\napp/skins/OfficialSkins\napp/packages/Loom/Devkit/gpui/target/release/libloom_gpui.so", key: 'run-1-${{ env.SOURCE }}', lookup-only: true }
       - name: prepare
+        if: steps.known.outputs.cache-hit != 'true'
         working-directory: app
         run: ../trial/prepare.sh swift
-      - id: parts
+      - if: steps.known.outputs.cache-hit != 'true'
         uses: actions/cache/restore@v4
-        with: &parts { path: app/packages/Loom/Devkit/gpui/target/release/libloom_gpui.so, key: 'parts-1-${{ env.SOURCE }}' }
+        with: { path: app/packages/Loom/Devkit/gpui/target/release/libloom_gpui.so, key: 'parts-1-${{ env.SOURCE }}' }
       - name: parts
+        if: steps.known.outputs.cache-hit != 'true'
         working-directory: app
-        run: python3 -B ../trial/parts.py
-      - if: steps.parts.outputs.cache-hit != 'true'
+        run: python3 -B ../trial/parts.py && mkdir -p ~/swift-run && cp -a /usr/local/lib/swift/linux/*.so* ~/swift-run/
+      - if: steps.known.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
-        with: *parts
+        with: { path: *run, key: 'run-1-${{ env.SOURCE }}' }
+      - if: steps.known.outputs.cache-hit == 'true'
+        uses: actions/cache/restore@v4
+        with: { path: *run, key: 'run-1-${{ env.SOURCE }}', fail-on-cache-miss: true }
+      - name: prepare run
+        if: steps.known.outputs.cache-hit == 'true'
+        working-directory: app
+        run: ../trial/prepare-run.sh
       - name: skin
         working-directory: app
-        run: ../trial/look-skin.sh "$PWD/../skin"
+        run: LD_LIBRARY_PATH="$HOME/swift-run" ../trial/look-skin.sh "$PWD/../skin"
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: skin, path: skin, if-no-files-found: ignore }
