@@ -29,6 +29,16 @@ jobs:
       - name: sources
         working-directory: app
         run: python3 ../trial/step.py sources ../trial/sources.sh
+      - id: nova
+        uses: actions/cache/restore@v4
+        with: { path: app/third-party/widget-sandbox/packages/nova-engine, key: 'mac-nova-1-${{ env.FIX }}' }
+      - name: nova
+        if: steps.nova.outputs.cache-hit != 'true'
+        working-directory: app
+        run: git submodule update -q --init --depth 1 -- submodules/nova && python3 ../trial/step.py nova submodules/nova/safe/embed/build-xcframework.sh third-party/widget-sandbox/packages/nova-engine
+      - if: steps.nova.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with: { path: app/third-party/widget-sandbox/packages/nova-engine, key: 'mac-nova-1-${{ env.FIX }}' }
       - id: kept
         uses: actions/cache/restore@v4
         with: { path: ~/engine, key: 'mac-engine-1-${{ runner.arch }}-${{ env.FIX }}' }
