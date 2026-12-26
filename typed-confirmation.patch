@@ -1,0 +1,474 @@
+From 1d467efb1dc1d24a52e1b66276c697eaf60cd038 Mon Sep 17 00:00:00 2001
+From: esurvanov <4973667+esurvanov@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 15:17:32 +0700
+Subject: [PATCH] Type the confirmation phrase of a plugin on Linux and Windows
+
+---
+ .../LoomPlugins/Loom/plugin.install.loom      | 19 ++++-
+ .../LoomPlugins/Loom/plugin.install.test.loom | 13 ++++
+ .../LoomPlugins/PluginConfirmationField.swift | 18 -----
+ .../Sources/LoomPlugins/PluginInterface.swift | 23 ++----
+ .../PluginInstallationTests.swift             | 63 +--------------
+ .../PluginPortableHostTests.swift             |  4 -
+ .../LoomPluginConfirmationField.swift         | 78 -------------------
+ .../Sources/PlatformMac/MacApplication.swift  |  4 -
+ .../MacAuxiliaryWindowTests.swift             | 23 ------
+ .../PlatformApplication.swift                 |  1 -
+ .../PlatformAuxiliaryWindow.swift             | 19 -----
+ .../PlatformAuxiliaryWindowTests.swift        | 15 +---
+ 12 files changed, 40 insertions(+), 240 deletions(-)
+ delete mode 100644 packages/LoomPlugins/Sources/LoomPlugins/PluginConfirmationField.swift
+ delete mode 100644 packages/PlatformMac/Sources/PlatformMac/LoomPluginConfirmationField.swift
+
+diff --git a/packages/LoomPlugins/Sources/LoomPlugins/Loom/plugin.install.loom b/packages/LoomPlugins/Sources/LoomPlugins/Loom/plugin.install.loom
+index 9997ce17..701bb235 100644
+--- a/packages/LoomPlugins/Sources/LoomPlugins/Loom/plugin.install.loom
++++ b/packages/LoomPlugins/Sources/LoomPlugins/Loom/plugin.install.loom
+@@ -22,6 +22,8 @@ state targets = ""
+ state referenced = []
+ state observed = []
+ state phrase = ""
++state typed = ""
++state kept = ""
+ state accepted = false
+ state requiredExplanation = ""
+ state warnUnused = false
+@@ -30,13 +32,25 @@ state button = ["title": "Plugins.Install", "destructive": false]
+ 
+ func installButton() = ["title": update ? "Plugins.Update" : "Plugins.Install", "destructive": severe]
+ 
+-on appear() { button = installButton() }
++on appear() {
++    button = installButton()
++    if phrase != "" { ui.focus("confirmation") }
++}
++on paste(id, text) {}
+ on toggle(id) {
+     emit("grant", id)
+     button = installButton()
+ }
+ on primary() { emit("accept") }
+ 
++func typeConfirmation() {
++    if count(typed) - count(kept) > 24 { typed = kept }
++    else {
++        kept = typed
++        emit("typed", typed)
++    }
++}
++
+ component OperationList(title, operations) {
+     if operations.count > 0 {
+         Label(text: title, role: "calloutBold").padding(top: 4)
+@@ -113,7 +127,8 @@ InfoColumn(bottom: 20, blocks: [
+             Card(trailing: 0) {
+                 VStack(spacing: 8, alignment: .leading) {
+                     Label(text: phrase, role: .secondary).fillWidth().id("phraseHint")
+-                    Media("plugin:confirmation").frame(height: 52).fillWidth().id("confirmation")
++                    TextField("", text: $typed).background("surface").cornerRadius(8).lineLimit(2).limit(512).frame(height: 52).fillWidth()
++                        .accessibilityLabel(l10n("Plugins.TypePhrase")).onChange { typeConfirmation() }.id("confirmation")
+                 }.padding(h: rowInset, v: 12).fillWidth()
+             }
+         }
+diff --git a/packages/LoomPlugins/Sources/LoomPlugins/Loom/plugin.install.test.loom b/packages/LoomPlugins/Sources/LoomPlugins/Loom/plugin.install.test.loom
+index 4d7fed06..9fae5b65 100644
+--- a/packages/LoomPlugins/Sources/LoomPlugins/Loom/plugin.install.test.loom
++++ b/packages/LoomPlugins/Sources/LoomPlugins/Loom/plugin.install.test.loom
+@@ -27,3 +27,16 @@ test "no grants shows the empty card" {
+     expect(!element("requiredExplanation").exists)
+     expect(element("identity").exists)
+ }
++
++test "typed confirmation reaches the host" {
++    type("confirmation", "I under")
++    expectEvent("typed", args: ["I under"])
++    type("confirmation", "stand")
++    expectEvent("typed", args: ["I understand"])
++}
++
++test "a phrase that arrives at once is refused" {
++    type("confirmation", "I understand the risks and want to install this plugin anyway")
++    expect(state("typed") == "")
++    expectEvent("typed", count: 0)
++}
+diff --git a/packages/LoomPlugins/Sources/LoomPlugins/PluginConfirmationField.swift b/packages/LoomPlugins/Sources/LoomPlugins/PluginConfirmationField.swift
+deleted file mode 100644
+index 7fda57af..00000000
+--- a/packages/LoomPlugins/Sources/LoomPlugins/PluginConfirmationField.swift
++++ /dev/null
+@@ -1,18 +0,0 @@
+-import Foundation
+-import LoomCore
+-import LoomUI
+-import PlatformServices
+-
+-final class LoomPluginConfirmationControl: LoomHostProvider {
+-    let field: PlatformTypedField
+-    let nativeHost: LoomHost
+-
+-    init?(label: String, application: PlatformApplication = Platform.current.application, changed: @escaping (String) -> Void) {
+-        guard let field = application.makeTypedField(label: label, rule: PlatformTypedTextRule(limit: 512), changed: changed), let host = field.host as? LoomHost else { return nil }
+-        (self.field, nativeHost) = (field, host)
+-    }
+-
+-    func update(_ element: Element, theme: LoomTheme, animated: Bool) {
+-        field.setColors(text: PlatformColor(theme.color(nil, default: "text")), background: PlatformColor(theme.color(nil, default: "surface")))
+-    }
+-}
+diff --git a/packages/LoomPlugins/Sources/LoomPlugins/PluginInterface.swift b/packages/LoomPlugins/Sources/LoomPlugins/PluginInterface.swift
+index 1202d4a5..3a7cddc3 100644
+--- a/packages/LoomPlugins/Sources/LoomPlugins/PluginInterface.swift
++++ b/packages/LoomPlugins/Sources/LoomPlugins/PluginInterface.swift
+@@ -1110,7 +1110,6 @@ public final class LoomPluginInterface {
+ 
+     struct ReviewSheet {
+         let state: [String: Value]
+-        let media: LoomNativeControlFactory
+         let attach: (LoomView) -> Void
+         let update: (String, [Value]) -> Bool
+         let acceptedGrants: () -> Set<String>?
+@@ -1156,27 +1155,21 @@ public final class LoomPluginInterface {
+             "observed": .list(review.observed.sorted().map(Value.string))
+         ]) { _, value in value }
+         weak var view: LoomView?
+-        let label = localize("Plugins.TypePhrase")
+-        lazy var confirmation = LoomPluginConfirmationControl(label: label) { input in
+-            consent.type(input)
+-            view?.publish("accepted", .bool(consent.canInstall(phrase: confirmationPhrase())))
+-        }
+         let update: (String, [Value]) -> Bool = { action, args in
+             if action == "grant", let grant = args.first?.asString, consent.offered.contains(grant) {
+                 consent.toggle(grant)
+-                if confirmationPhrase() != nil { confirmation?.field.text = "" }
+                 assessment = review.assessment(for: consent.grants)
+-                view?.publish(selectionState())
++                view?.publish(selectionState().merging(["typed": .string(""), "kept": .string("")]) { _, value in value })
++                return true
++            }
++            if action == "typed" {
++                consent.type(args.first?.asString ?? "")
++                view?.publish("accepted", .bool(consent.canInstall(phrase: confirmationPhrase())))
+                 return true
+             }
+             return action == "accept" && !consent.canInstall(phrase: confirmationPhrase())
+         }
+-        return ReviewSheet(state: state, media: { element, _ in element.style.image == "plugin:confirmation" ? confirmation : nil },
+-                           attach: { sheet in
+-                               view = sheet
+-                               guard confirmationPhrase() != nil else { return }
+-                               DispatchQueue.main.async { [weak field = confirmation?.field] in field?.focus() }
+-                           }, update: update,
++        return ReviewSheet(state: state, attach: { view = $0 }, update: update,
+                            acceptedGrants: { consent.canInstall(phrase: confirmationPhrase()) ? consent.grants : nil })
+     }
+ 
+@@ -1186,7 +1179,7 @@ public final class LoomPluginInterface {
+         let reopened = panels.openEntries(for: plan.package.manifest.id)
+         var state = presentation.state
+         state["icon"] = .string(runtime.registry.showReviewIcon(plan.package))
+-        let shown = presentDocument("plugin.install", state: state, size: CGSize(width: 480, height: 600), media: presentation.media,
++        let shown = presentDocument("plugin.install", state: state, size: CGSize(width: 480, height: 600),
+                                     requiresDirectInput: true, update: presentation.update) { [weak self] action, _ in
+             self?.runtime.registry.hideReviewIcon(plan.package)
+             guard action == "accept", let grants = presentation.acceptedGrants(), let self, self.runtime.available else {
+diff --git a/packages/LoomPlugins/Tests/LoomPluginsTests/PluginInstallationTests.swift b/packages/LoomPlugins/Tests/LoomPluginsTests/PluginInstallationTests.swift
+index 5159f7e9..52075fb6 100644
+--- a/packages/LoomPlugins/Tests/LoomPluginsTests/PluginInstallationTests.swift
++++ b/packages/LoomPlugins/Tests/LoomPluginsTests/PluginInstallationTests.swift
+@@ -317,7 +317,7 @@ final class PluginInstallationTests: PluginArchiveTestCase {
+         defer { interface.dismiss() }
+         func sheet(for package: LoomPluginPackage, in reg: LoomPluginRegistry) throws -> (LoomView, LoomPluginInterface.ReviewSheet) {
+             let presentation = interface.makeReviewSheet(try reg.prepare(package, replaceGrants: true), review: try review(package), attribution: nil)
+-            let view = LoomPluginInterface.view("plugin.install", theme: .light, state: presentation.state, size: CGSize(width: 440, height: 1200), media: presentation.media)
++            let view = LoomPluginInterface.view("plugin.install", theme: .light, state: presentation.state, size: CGSize(width: 440, height: 1200))
+             presentation.attach(view)
+             view.onEmit = { _ = presentation.update($0, $1) }
+             view.handle("appear"); view.updateNow()
+@@ -520,64 +520,3 @@ final class PluginInstallationTests: PluginArchiveTestCase {
+                                entries: [["id": "main", "point": point.rawValue, "document": "main", "title": "Fixture"]])
+     }
+ }
+-
+-#if canImport(AppKit)
+-final class PluginConfirmationFieldTests: XCTestCase {
+-    private final class TextDrag: NSObject, NSDraggingInfo {
+-        let draggingPasteboard: NSPasteboard
+-        let draggingDestinationWindow: NSWindow? = nil
+-        let draggingSourceOperationMask: NSDragOperation = .copy
+-        let draggingLocation: NSPoint = .zero
+-        let draggedImageLocation: NSPoint = .zero
+-        let draggedImage: NSImage? = nil
+-        let draggingSource: Any? = nil
+-        let draggingSequenceNumber = 0
+-        var draggingFormation: NSDraggingFormation = .none
+-        var animatesToDestination = false
+-        var numberOfValidItemsForDrop = 1
+-        let springLoadingHighlight: NSSpringLoadingHighlight = .none
+-        init(_ pasteboard: NSPasteboard) { draggingPasteboard = pasteboard }
+-        func slideDraggedImage(to screenPoint: NSPoint) {}
+-        func resetSpringLoading() {}
+-        func enumerateDraggingItems(options: NSDraggingItemEnumerationOptions, for view: NSView?, classes: [AnyClass],
+-                                    searchOptions: [NSPasteboard.ReadingOptionKey: Any] = [:],
+-                                    using block: (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void) {}
+-    }
+-
+-    func testPasteActionsServicesAndTextDropCannotFillConfirmation() throws {
+-        _ = NSApplication.shared
+-        let phrase = "I understand the risks and want to install this plugin anyway"
+-        var consent = LoomPluginReviewConsent(offered: [], required: [])
+-        let control = try XCTUnwrap(LoomPluginConfirmationControl(label: "Type confirmation") { consent.type($0) })
+-        let field = try XCTUnwrap(control.field.host as? NSTextView)
+-        let pasteboard = NSPasteboard.withUniqueName()
+-        defer { pasteboard.releaseGlobally() }
+-        pasteboard.setString(phrase, forType: .string)
+-        let shortcut = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
+-                                                     timestamp: 0, windowNumber: 0, context: nil, characters: "v",
+-                                                     charactersIgnoringModifiers: "v", isARepeat: false, keyCode: 9))
+-        XCTAssertTrue(field.performKeyEquivalent(with: shortcut))
+-        XCTAssertFalse(field.validateUserInterfaceItem(NSMenuItem(title: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "")))
+-        field.paste(nil)
+-        field.pasteAsPlainText(nil)
+-        field.pasteAsRichText(nil)
+-        XCTAssertFalse(field.readSelection(from: pasteboard))
+-        XCTAssertFalse(field.readSelection(from: pasteboard, type: .string))
+-        XCTAssertNil(field.validRequestor(forSendType: nil, returnType: .string))
+-        let drag = TextDrag(pasteboard)
+-        XCTAssertEqual(field.draggingEntered(drag), [])
+-        XCTAssertEqual(field.draggingUpdated(drag), [])
+-        XCTAssertFalse(field.prepareForDragOperation(drag))
+-        XCTAssertFalse(field.performDragOperation(drag))
+-        XCTAssertEqual(field.string, "")
+-        XCTAssertFalse(consent.canInstall(phrase: phrase))
+-        for character in phrase {
+-            field.insertText(String(character), replacementRange: field.selectedRange())
+-        }
+-        XCTAssertEqual(field.string, phrase)
+-        XCTAssertTrue(consent.canInstall(phrase: phrase))
+-        field.setSelectedRange(NSRange(location: 0, length: phrase.utf16.count))
+-        XCTAssertFalse(field.writeSelection(to: pasteboard, type: .string))
+-    }
+-}
+-#endif
+diff --git a/packages/LoomPlugins/Tests/LoomPluginsTests/PluginPortableHostTests.swift b/packages/LoomPlugins/Tests/LoomPluginsTests/PluginPortableHostTests.swift
+index 58adbae5..4923775c 100644
+--- a/packages/LoomPlugins/Tests/LoomPluginsTests/PluginPortableHostTests.swift
++++ b/packages/LoomPlugins/Tests/LoomPluginsTests/PluginPortableHostTests.swift
+@@ -216,10 +216,6 @@ final class PluginPortableHostTests: XCTestCase {
+         XCTAssertFalse(LoomPluginRuntime.isComposerFocusGesture(PluginTestEvent(.mouseUp), window: nil))
+     }
+ 
+-    func testConfirmationPhraseStaysLockedWithoutATypedField() {
+-        XCTAssertNil(LoomPluginConfirmationControl(label: "Type", application: Platform.headless().application) { _ in XCTFail("typed") })
+-    }
+-
+     #if canImport(AppKit)
+     private func overlay(_ h: Harness, in container: LoomView, compositor: PluginTestCompositor) throws -> LoomPluginOverlayView {
+         h.interface.overlays.configure = {
+diff --git a/packages/PlatformMac/Sources/PlatformMac/LoomPluginConfirmationField.swift b/packages/PlatformMac/Sources/PlatformMac/LoomPluginConfirmationField.swift
+deleted file mode 100644
+index f6161ed2..00000000
+--- a/packages/PlatformMac/Sources/PlatformMac/LoomPluginConfirmationField.swift
++++ /dev/null
+@@ -1,78 +0,0 @@
+-import AppKit
+-import PlatformServices
+-
+-final class LoomPluginConfirmationField: NSTextView, NSTextViewDelegate, PlatformTypedField {
+-    private var changed: (String) -> Void = { _ in }
+-    private var rule = PlatformTypedTextRule(limit: 0)
+-
+-    static func make(label: String, rule: PlatformTypedTextRule, changed: @escaping (String) -> Void) -> PlatformTypedField {
+-        Self(label: label, rule: rule, changed: changed)
+-    }
+-
+-    private convenience init(label: String, rule: PlatformTypedTextRule, changed: @escaping (String) -> Void) {
+-        self.init(frame: .zero)
+-        self.rule = rule
+-        self.changed = changed
+-        delegate = self
+-        isRichText = false; importsGraphics = false; allowsUndo = false
+-        isAutomaticQuoteSubstitutionEnabled = false; isAutomaticDashSubstitutionEnabled = false
+-        isAutomaticTextReplacementEnabled = false; isAutomaticSpellingCorrectionEnabled = false
+-        isAutomaticLinkDetectionEnabled = false; isContinuousSpellCheckingEnabled = false
+-        font = .systemFont(ofSize: 13)
+-        textContainerInset = NSSize(width: 7, height: 8)
+-        textContainer?.widthTracksTextView = true
+-        isHorizontallyResizable = false; isVerticallyResizable = false
+-        wantsLayer = true; layer?.cornerRadius = 8; layer?.masksToBounds = true
+-        setAccessibilityLabel(label)
+-        unregisterDraggedTypes()
+-    }
+-
+-    var host: PlatformHost { self }
+-
+-    var text: String {
+-        get { string }
+-        set { string = newValue }
+-    }
+-
+-    func focus() { window?.makeFirstResponder(self) }
+-
+-    func setColors(text: PlatformColor, background: PlatformColor) {
+-        backgroundColor = NSColor(cgColor: background.cgColor) ?? .textBackgroundColor
+-        textColor = NSColor(cgColor: text.cgColor) ?? .labelColor
+-        insertionPointColor = textColor ?? .labelColor
+-    }
+-
+-    func textDidChange(_ notification: Notification) { changed(hasMarkedText() ? "" : string) }
+-
+-    func textView(_ textView: NSTextView, shouldChangeTextIn affectedCharRange: NSRange, replacementString: String?) -> Bool {
+-        rule.allows(replacementString, replacing: affectedCharRange.length, in: string)
+-    }
+-
+-    override var writablePasteboardTypes: [NSPasteboard.PasteboardType] { [] }
+-    override var readablePasteboardTypes: [NSPasteboard.PasteboardType] { [] }
+-    override func writeSelection(to pboard: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool { false }
+-    override func paste(_ sender: Any?) {}
+-    override func pasteAsPlainText(_ sender: Any?) {}
+-    override func pasteAsRichText(_ sender: Any?) {}
+-    override func copy(_ sender: Any?) {}
+-    override func cut(_ sender: Any?) {}
+-    override func readSelection(from pboard: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool { false }
+-    override func readSelection(from pboard: NSPasteboard) -> Bool { false }
+-    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { [] }
+-    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation { [] }
+-    override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool { false }
+-    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool { false }
+-    override func validRequestor(forSendType sendType: NSPasteboard.PasteboardType?, returnType: NSPasteboard.PasteboardType?) -> Any? { nil }
+-
+-    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+-        if event.modifierFlags.contains(.command), let key = event.charactersIgnoringModifiers?.lowercased(),
+-           ["v", "c", "x"].contains(key) { return true }
+-        return super.performKeyEquivalent(with: event)
+-    }
+-
+-    override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
+-        if [#selector(paste(_:)), #selector(pasteAsPlainText(_:)), #selector(pasteAsRichText(_:)),
+-            #selector(copy(_:)), #selector(cut(_:))].contains(item.action) { return false }
+-        return super.validateUserInterfaceItem(item)
+-    }
+-}
+diff --git a/packages/PlatformMac/Sources/PlatformMac/MacApplication.swift b/packages/PlatformMac/Sources/PlatformMac/MacApplication.swift
+index bae75af0..b24ae965 100644
+--- a/packages/PlatformMac/Sources/PlatformMac/MacApplication.swift
++++ b/packages/PlatformMac/Sources/PlatformMac/MacApplication.swift
+@@ -342,10 +342,6 @@ final class MacApplication: PlatformApplication, PlatformInput {
+         MacAuxiliaryWindow.make(kind, contentRect: contentRect, title: title)
+     }
+ 
+-    func makeTypedField(label: String, rule: PlatformTypedTextRule, changed: @escaping (String) -> Void) -> PlatformTypedField? {
+-        LoomPluginConfirmationField.make(label: label, rule: rule, changed: changed)
+-    }
+-
+     func hasWindow(named name: String) -> Bool {
+         application?.windows.contains { ($0 as? PlatformNamedWindow)?.name == name } == true
+     }
+diff --git a/packages/PlatformMac/Tests/PlatformMacTests/MacAuxiliaryWindowTests.swift b/packages/PlatformMac/Tests/PlatformMacTests/MacAuxiliaryWindowTests.swift
+index 32240b42..2c99cee5 100644
+--- a/packages/PlatformMac/Tests/PlatformMacTests/MacAuxiliaryWindowTests.swift
++++ b/packages/PlatformMac/Tests/PlatformMacTests/MacAuxiliaryWindowTests.swift
+@@ -113,29 +113,6 @@ final class MacAuxiliaryWindowTests: XCTestCase {
+         XCTAssertFalse(window.hasSheet)
+     }
+ 
+-    func testTypedFieldTakesOnlyTypedTextWithinItsLimit() throws {
+-        _ = NSApplication.shared
+-        var typed: [String] = []
+-        let field = try XCTUnwrap(Platform.current.application.makeTypedField(label: "Phrase", rule: PlatformTypedTextRule(limit: 5)) { typed.append($0) })
+-        let native = try XCTUnwrap(field.host as? NSTextView)
+-        let pasteboard = NSPasteboard.withUniqueName()
+-        defer { pasteboard.releaseGlobally() }
+-        pasteboard.setString("paste", forType: .string)
+-        native.paste(nil); native.pasteAsPlainText(nil); native.pasteAsRichText(nil)
+-        XCTAssertFalse(native.readSelection(from: pasteboard) || native.readSelection(from: pasteboard, type: .string))
+-        XCTAssertTrue(typed.isEmpty && field.text.isEmpty)
+-        for text in ["ab", "c\n", "cdef", "cde"] { native.insertText(text, replacementRange: native.selectedRange()) }
+-        XCTAssertEqual(typed, ["ab", "abcde"])
+-        XCTAssertEqual(field.text, "abcde")
+-        native.setSelectedRange(NSRange(location: 0, length: 5))
+-        native.setMarkedText("é", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: 0, length: 5))
+-        native.didChangeText()
+-        XCTAssertEqual(typed.last, "")
+-        XCTAssertEqual(native.accessibilityLabel(), "Phrase")
+-        field.text = ""
+-        XCTAssertEqual(native.string, "")
+-    }
+-
+     func testExclusionLeavesOnlyTheProtectedAreaUnpainted() throws {
+         let compositor = Platform.current.compositor, host = NSView(frame: CGRect(x: 0, y: 0, width: 40, height: 40))
+         host.wantsLayer = true
+diff --git a/packages/PlatformServices/Sources/PlatformServices/PlatformApplication.swift b/packages/PlatformServices/Sources/PlatformServices/PlatformApplication.swift
+index 085266c5..1009244b 100644
+--- a/packages/PlatformServices/Sources/PlatformServices/PlatformApplication.swift
++++ b/packages/PlatformServices/Sources/PlatformServices/PlatformApplication.swift
+@@ -142,7 +142,6 @@ public protocol PlatformApplication: PlatformAppearanceSource {
+     func openWindow(showing content: AnyObject, title: String, size: CGSize, onClose: @escaping () -> Void) -> PlatformContentWindow?
+     var signingCertificateDigest: String? { get }
+     func makeAuxiliaryWindow(_ kind: PlatformAuxiliaryWindowKind, contentRect: CGRect, title: String) -> PlatformAuxiliaryWindow?
+-    func makeTypedField(label: String, rule: PlatformTypedTextRule, changed: @escaping (String) -> Void) -> PlatformTypedField?
+ }
+ 
+ public extension PlatformApplication {
+diff --git a/packages/PlatformServices/Sources/PlatformServices/PlatformAuxiliaryWindow.swift b/packages/PlatformServices/Sources/PlatformServices/PlatformAuxiliaryWindow.swift
+index 61046138..2f0a437c 100644
+--- a/packages/PlatformServices/Sources/PlatformServices/PlatformAuxiliaryWindow.swift
++++ b/packages/PlatformServices/Sources/PlatformServices/PlatformAuxiliaryWindow.swift
+@@ -30,25 +30,6 @@ public extension PlatformAuxiliaryWindow {
+     func glide(to frame: CGRect) { setFrame(frame) }
+ }
+ 
+-public struct PlatformTypedTextRule: Equatable {
+-    public let limit: Int
+-
+-    public init(limit: Int) { self.limit = limit }
+-
+-    public func allows(_ replacement: String?, replacing count: Int, in text: String) -> Bool {
+-        guard let replacement else { return false }
+-        return replacement.rangeOfCharacter(from: .newlines) == nil && text.utf16.count - count + replacement.utf16.count <= limit
+-    }
+-}
+-
+-public protocol PlatformTypedField: AnyObject {
+-    var host: PlatformHost { get }
+-    var text: String { get set }
+-    func focus()
+-    func setColors(text: PlatformColor, background: PlatformColor)
+-}
+-
+ public extension PlatformApplication {
+     func makeAuxiliaryWindow(_ kind: PlatformAuxiliaryWindowKind, contentRect: CGRect, title: String) -> PlatformAuxiliaryWindow? { nil }
+-    func makeTypedField(label: String, rule: PlatformTypedTextRule, changed: @escaping (String) -> Void) -> PlatformTypedField? { nil }
+ }
+diff --git a/packages/PlatformServices/Tests/PlatformServicesTests/PlatformAuxiliaryWindowTests.swift b/packages/PlatformServices/Tests/PlatformServicesTests/PlatformAuxiliaryWindowTests.swift
+index 33cac808..8f309cbf 100644
+--- a/packages/PlatformServices/Tests/PlatformServicesTests/PlatformAuxiliaryWindowTests.swift
++++ b/packages/PlatformServices/Tests/PlatformServicesTests/PlatformAuxiliaryWindowTests.swift
+@@ -17,24 +17,11 @@ final class PlatformAuxiliaryWindowTests: XCTestCase {
+         func removingModifiers(_ removed: PlatformModifierFlags) -> PlatformInputEvent? { nil }
+     }
+ 
+-    func testAPlatformWithoutWindowsOrFieldsOffersNone() {
++    func testAPlatformWithoutWindowsOffersNone() {
+         let application = Platform.headless().application
+         for kind in [PlatformAuxiliaryWindowKind.panel, .dialog, .window, .effect] {
+             XCTAssertNil(application.makeAuxiliaryWindow(kind, contentRect: CGRect(x: 0, y: 0, width: 10, height: 10), title: "Title"))
+         }
+-        XCTAssertNil(application.makeTypedField(label: "Phrase", rule: PlatformTypedTextRule(limit: 10)) { _ in XCTFail("typed") })
+-    }
+-
+-    func testTypedTextRuleCountsUTF16AndRefusesLineBreaks() {
+-        let rule = PlatformTypedTextRule(limit: 5)
+-        XCTAssertTrue(rule.allows("cde", replacing: 0, in: "ab"))
+-        XCTAssertFalse(rule.allows("cdef", replacing: 0, in: "ab"))
+-        XCTAssertTrue(rule.allows("cdef", replacing: 1, in: "ab"))
+-        XCTAssertTrue(rule.allows("", replacing: 2, in: "ab"))
+-        XCTAssertFalse(rule.allows(nil, replacing: 0, in: "ab"))
+-        for line in ["c\n", "\r", "\u{2028}", "\u{85}"] { XCTAssertFalse(rule.allows(line, replacing: 0, in: "ab")) }
+-        XCTAssertFalse(rule.allows("\u{1F600}\u{1F600}", replacing: 0, in: "ab"))
+-        XCTAssertTrue(rule.allows("\u{1F600}", replacing: 0, in: "ab"))
+     }
+ 
+     func testEventsAreNotFromHardwareUnlessThePlatformSaysSo() {
+-- 
+2.39.5 (Apple Git-154)
+
