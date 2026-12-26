@@ -36,7 +36,7 @@ jobs:
           Write-Output "::notice title=tools::installer $($p.ExitCode), $v, sdk $sdk, free $([int]((Get-PSDrive D).Free/1GB)) GB on D, $([int]((Get-PSDrive C).Free/1GB)) GB on C"
       - name: sources
         working-directory: app
-        run: python ../trial/step.py sources bash ../trial/sources.sh ${{ matrix.part }}
+        run: ../trial/sources.sh ${{ matrix.part }}
       - name: calls
         if: matrix.part == 'calls'
         working-directory: app
