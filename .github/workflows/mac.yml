@@ -3,63 +3,52 @@ on:
   push: { branches: [try-linux-app], paths: [.github/workflows/mac.yml] }
 permissions: { contents: read }
 concurrency: { group: mac-fix, cancel-in-progress: true }
-defaults: { run: { shell: bash } }
-env: { FIX: 040e0d3b8713365a70488f1a8d6ef82dd24c9b4b }
 jobs:
-  mac:
-    strategy: { fail-fast: false, matrix: { part: [test], machine: [macos-15-intel, macos-26] } }
-    name: ${{ matrix.part }}-${{ matrix.machine }}
-    runs-on: ${{ matrix.machine }}
-    timeout-minutes: 350
-    steps:
-      - uses: actions/checkout@v4
-        with: { path: trial, persist-credentials: false }
-      - uses: actions/checkout@v4
-        with: { ref: '${{ env.FIX }}', path: app, persist-credentials: false }
-      - name: tools
-        run: |
-          ls -d /Applications/Xcode*.app; sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | grep -viE 'beta|_rc' | sort -V | tail -1)"
-          swift --version; cargo --version; python3 --version; df -h / | tail -1
-          mkdir -p ~/bin ~/lean; [ "$(uname -m)" = arm64 ] && { F=Mac; L=darwin_aarch64; } || { F=MacIntel; L=darwin; }
-          curl -fsSL --retry 5 -o flatc.zip https://github.com/google/flatbuffers/releases/download/v24.12.23/$F.flatc.binary.zip && unzip -qo flatc.zip -d ~/bin && chmod +x ~/bin/flatc
-          curl -fsSL --retry 5 https://github.com/leanprover/lean4/releases/download/v4.36.0/lean-4.36.0-$L.tar.zst | zstd -dc | tar -x --strip-components=1 -C ~/lean
-          echo "$HOME/bin" >> "$GITHUB_PATH"; echo "LEAN_TOOLCHAIN=$HOME/lean" >> "$GITHUB_ENV"
-          ~/bin/flatc --version; ~/lean/bin/lean --version
-          echo "::notice title=tools::$(swift --version 2>&1 | head -1), $(xcodebuild -version | head -1), $(sysctl -n hw.ncpu) cores, $(df -h / | tail -1 | awk '{print $4}') free"
-      - name: sources
-        working-directory: app
-        run: python3 ../trial/step.py sources ../trial/sources.sh
-      - id: kept
-        uses: actions/cache/restore@v4
-        with: { path: ~/engine, key: 'mac-engine-1-${{ runner.arch }}-${{ env.FIX }}' }
-      - name: engine
-        if: steps.kept.outputs.cache-hit != 'true'
-        working-directory: app
-        run: python3 ../trial/step.py engine python3 -B tools/engine/stage.py ~/engine && rm -rf ~/engine/cache
-      - if: steps.kept.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with: { path: ~/engine, key: 'mac-engine-1-${{ runner.arch }}-${{ env.FIX }}' }
-      - uses: actions/cache/restore@v4
-        with: { path: "app/packages/TelegramHost/.build\napp/packages/AppWiring/.build", key: 'mac-${{ matrix.part }}-1-${{ runner.arch }}-x', restore-keys: 'mac-${{ matrix.part }}-1-${{ runner.arch }}-' }
-      - name: build
-        if: matrix.part == 'app'
-        working-directory: app
-        run: python3 ../trial/step.py build packages/TelegramHost/build.py --engine ~/engine
-      - name: look
-        if: matrix.part == 'app'
-        working-directory: app
-        run: python3 -B ../trial/look-any.py "$(find -L packages/TelegramHost/.build -path '*Telegram gpui.app/Contents/MacOS/Telegram' | head -1)" ../seen
-      - name: test
-        if: matrix.part == 'test'
-        working-directory: app
-        run: |
-          export MACOSX_DEPLOYMENT_TARGET=14.0 LOOM_PORTABLE=1 CARGO_PROFILE_RELEASE_STRIP=false; T="$PWD/../trial/step.py"
-          (cd ~/engine/native && python3 "$T" native cargo build --release --target-dir ~/engine/native/target)
-          (cd packages/Loom/Devkit/gpui && python3 "$T" window cargo rustc --locked --release --lib --crate-type cdylib --features capture --target-dir target -- -C link-arg=-Wl,-install_name,@rpath/libloom_gpui.dylib)
-          python3 -B ../trial/test-any.py ~/engine
-      - if: always()
-        uses: actions/cache/save@v4
-        with: { path: "app/packages/TelegramHost/.build\napp/packages/AppWiring/.build", key: 'mac-${{ matrix.part }}-1-${{ runner.arch }}-${{ github.run_id }}' }
-      - if: always() && matrix.part == 'app'
-        uses: actions/upload-artifact@v4
-        with: { name: 'mac-${{ runner.arch }}', path: seen, if-no-files-found: ignore }
+  try1:
+    uses: ./.github/workflows/mac-part.yml
+    with: { part: test, machine: macos-26 }
+  try2:
+    needs: try1
+    if: always() && needs.try1.result == 'cancelled'
+    uses: ./.github/workflows/mac-part.yml
+    with: { part: test, machine: macos-15-intel }
+  try3:
+    needs: try2
+    if: always() && needs.try2.result == 'cancelled'
+    uses: ./.github/workflows/mac-part.yml
+    with: { part: test, machine: macos-26 }
+  try4:
+    needs: try3
+    if: always() && needs.try3.result == 'cancelled'
+    uses: ./.github/workflows/mac-part.yml
+    with: { part: test, machine: macos-15-intel }
+  try5:
+    needs: try4
+    if: always() && needs.try4.result == 'cancelled'
+    uses: ./.github/workflows/mac-part.yml
+    with: { part: test, machine: macos-26 }
+  try6:
+    needs: try5
+    if: always() && needs.try5.result == 'cancelled'
+    uses: ./.github/workflows/mac-part.yml
+    with: { part: test, machine: macos-15-intel }
+  try7:
+    needs: try6
+    if: always() && needs.try6.result == 'cancelled'
+    uses: ./.github/workflows/mac-part.yml
+    with: { part: test, machine: macos-26 }
+  try8:
+    needs: try7
+    if: always() && needs.try7.result == 'cancelled'
+    uses: ./.github/workflows/mac-part.yml
+    with: { part: test, machine: macos-15-intel }
+  try9:
+    needs: try8
+    if: always() && needs.try8.result == 'cancelled'
+    uses: ./.github/workflows/mac-part.yml
+    with: { part: test, machine: macos-26 }
+  try10:
+    needs: try9
+    if: always() && needs.try9.result == 'cancelled'
+    uses: ./.github/workflows/mac-part.yml
+    with: { part: test, machine: macos-15-intel }
