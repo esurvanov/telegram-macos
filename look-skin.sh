@@ -9,6 +9,7 @@ for look in builtin desktop; do
   shot "$look" window --open settings.logout --wait 6
 done
 ls -la "$out"; tail -n 5 "$out"/*.log
+[ -f "$out/desktop-window.png" ] || exit 1
 python3 - "$out" <<'P'
 import json, sys, os
 out = sys.argv[1]
