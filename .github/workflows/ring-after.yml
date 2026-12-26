@@ -1,0 +1,87 @@
+name: Waiting ring in the app on Linux, after the fix, trial
+on:
+  push: { branches: [try-linux-app], paths: [ring-app.patch, .github/workflows/ring-after.yml] }
+permissions: { contents: read }
+concurrency: { group: ring-after, cancel-in-progress: true }
+defaults: { run: { shell: bash } }
+env:
+  SOURCE: ba701d9c5cd708a1165000ed496b6765827da4f1
+  CALLS: calls-2-ba701d9c5cd708a1165000ed496b6765827da4f1
+jobs:
+  engine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - id: kept
+        uses: actions/cache@v4
+        with: { path: ~/engine, key: 'engine-1-${{ env.SOURCE }}' }
+      - if: steps.kept.outputs.cache-hit != 'true'
+        uses: actions/checkout@v4
+        with: { path: trial, persist-credentials: false }
+      - if: steps.kept.outputs.cache-hit != 'true'
+        uses: actions/checkout@v4
+        with: { repository: TelegramMessenger/telegram-macos, ref: '${{ env.SOURCE }}', path: app, persist-credentials: false }
+      - if: steps.kept.outputs.cache-hit != 'true'
+        working-directory: app
+        run: |
+          ../trial/prepare.sh swift
+          python3 -B tools/engine/stage.py ~/engine
+          rm -rf ~/engine/cache
+          cargo build --release --manifest-path ~/engine/native/Cargo.toml
+          rm -rf ~/engine/native/target/release/{deps,build,incremental,.fingerprint}
+  calls:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - id: kept
+        uses: actions/cache@v4
+        with: { path: "app/core-xprojects/calls/build\napp/core-xprojects/ffmpeg/build", key: '${{ env.CALLS }}' }
+      - if: steps.kept.outputs.cache-hit != 'true'
+        uses: actions/checkout@v4
+        with: { path: trial, persist-credentials: false }
+      - if: steps.kept.outputs.cache-hit != 'true'
+        uses: actions/checkout@v4
+        with: { repository: TelegramMessenger/telegram-macos, ref: '${{ env.SOURCE }}', path: app, persist-credentials: false }
+      - if: steps.kept.outputs.cache-hit != 'true'
+        working-directory: app
+        run: |
+          ../trial/prepare.sh
+          python3 -B core-xprojects/calls/calls.py core-xprojects/ffmpeg/build --ffmpeg --jobs 4
+          python3 -B core-xprojects/calls/calls.py core-xprojects/calls/build --jobs 4 --arch x64
+          du -sh core-xprojects/{calls,ffmpeg}/build
+  app:
+    needs: [engine, calls]
+    strategy: { fail-fast: false, matrix: { part: [after] } }
+    name: ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: trial, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { repository: TelegramMessenger/telegram-macos, ref: '${{ env.SOURCE }}', path: app, persist-credentials: false }
+      - uses: actions/cache/restore@v4
+        with: { path: ~/engine, key: 'engine-1-${{ env.SOURCE }}', fail-on-cache-miss: true }
+      - uses: actions/cache/restore@v4
+        with: { path: "app/core-xprojects/calls/build\napp/core-xprojects/ffmpeg/build", key: '${{ env.CALLS }}', fail-on-cache-miss: true }
+      - uses: actions/cache/restore@v4
+        with: { path: app/packages/TelegramHost/.build, key: 'ring-app-1-${{ matrix.part }}-${{ env.SOURCE }}' }
+      - name: prepare
+        working-directory: app
+        run: ../trial/prepare.sh swift
+      - name: patch
+        if: matrix.part == 'after'
+        working-directory: app/packages/Loom
+        run: git apply --include='Sources/*' "$GITHUB_WORKSPACE/trial/ring-app.patch" && git diff --stat
+      - name: build
+        working-directory: app
+        run: packages/TelegramHost/build.py --engine ~/engine
+      - uses: actions/cache/save@v4
+        continue-on-error: true
+        with: { path: app/packages/TelegramHost/.build, key: 'ring-app-1-${{ matrix.part }}-${{ env.SOURCE }}' }
+      - name: look
+        working-directory: app
+        run: ../trial/look-ring.sh "$GITHUB_WORKSPACE/seen"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: 'ring-${{ matrix.part }}', path: seen, if-no-files-found: ignore }
