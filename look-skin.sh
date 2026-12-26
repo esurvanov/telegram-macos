@@ -2,6 +2,16 @@
 set -uo pipefail
 out=$1; mkdir -p "$out" /tmp/sample; app=packages/TelegramHost/.build/debug/Telegram
 export TG_OFFLINE_SEED_MESSAGES=1 SWIFT_BACKTRACE=enable=no
+python3 -B - <<'R'
+import sys
+from pathlib import Path
+sys.path.insert(0, "packages/TelegramHost")
+import build
+output = Path("packages/TelegramHost/.build/debug").resolve()
+for file in build.files(Path("/none")): build.place(file, output)
+build.copy_plane(output)
+print("skins:", sorted(path.name for path in (output / "OfficialSkins").iterdir()))
+R
 note() { echo "::notice title=$1::$(printf '%s' "$2" | head -c 3000 | sed 's/%/%25/g' | awk 'NR>1{printf "%%0A"}{printf "%s",$0}')"; }
 shot() {
   local root=$1 name=$2 home="/tmp/home-$1"; shift 2; mkdir -p "$home"
@@ -9,7 +19,7 @@ shot() {
     --shot "$out/$root-$name.png" --tree "$out/$root-$name.json" > "$out/$root-$name.log" 2>&1
   echo "$root-$name: exit $?" | tee -a "$out/exits.txt"
 }
-( shot desktop choose --open settings.appearance --wait 70 --tap skin.tdesktop --wait 40 ) &
+( shot desktop choose --open settings.appearance --wait 45 --tap skin.tdesktop --wait 40 ) &
 ( shot builtin choose --open settings.appearance --wait 10 --tap skin.builtin --wait 30 ) &
 wait
 note "log" "$(grep -v 'no such table' "$out/desktop-choose.log" | tail -n 15 | cut -c1-300)"
