@@ -9,7 +9,7 @@ sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 engine = Path(sys.argv[1]).resolve()
 package, skins = build.ROOT / "packages/AppWiring", build.ROOT / "packages/SettingsUI/Sources/SettingsUI/TelegramSkins.swift"
 folders = build.variables(engine)
-flags = mac.FLAGS if build.SYSTEM == "Darwin" else build.VISUAL_STUDIO
+flags = [*mac.FLAGS, "-Xlinker", "-rpath", "-Xlinker", build.LIBRARY] if build.SYSTEM == "Darwin" else build.VISUAL_STUDIO
 def test(name, tries=3):
     with build.short_folder(package / ".build") as short:
         done = subprocess.run([str(c) for c in ("swift", "test", "--manifest-cache", "none", "--filter", "SkinWiringTests", *short, *flags)], cwd=package, env=os.environ | folders, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)

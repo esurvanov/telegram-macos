@@ -7,7 +7,7 @@ defaults: { run: { shell: bash } }
 env: { FIX: 040e0d3b8713365a70488f1a8d6ef82dd24c9b4b }
 jobs:
   mac:
-    strategy: { fail-fast: false, matrix: { part: [app, test], machine: [macos-15-intel, macos-26] } }
+    strategy: { fail-fast: false, matrix: { part: [test], machine: [macos-15-intel, macos-26] } }
     name: ${{ matrix.part }}-${{ matrix.machine }}
     runs-on: ${{ matrix.machine }}
     timeout-minutes: 350
@@ -30,12 +30,15 @@ jobs:
         working-directory: app
         run: python3 ../trial/step.py sources ../trial/sources.sh
       - id: kept
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with: { path: ~/engine, key: 'mac-engine-1-${{ runner.arch }}-${{ env.FIX }}' }
       - name: engine
         if: steps.kept.outputs.cache-hit != 'true'
         working-directory: app
         run: python3 ../trial/step.py engine python3 -B tools/engine/stage.py ~/engine && rm -rf ~/engine/cache
+      - if: steps.kept.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with: { path: ~/engine, key: 'mac-engine-1-${{ runner.arch }}-${{ env.FIX }}' }
       - uses: actions/cache/restore@v4
         with: { path: "app/packages/TelegramHost/.build\napp/packages/AppWiring/.build", key: 'mac-${{ matrix.part }}-1-${{ runner.arch }}-x', restore-keys: 'mac-${{ matrix.part }}-1-${{ runner.arch }}-' }
       - name: build
@@ -50,8 +53,9 @@ jobs:
         if: matrix.part == 'test'
         working-directory: app
         run: |
-          python3 ../trial/step.py native cargo build --release --manifest-path ~/engine/native/Cargo.toml --target-dir ~/engine/native/target
-          (cd packages/Loom/Devkit/gpui && MACOSX_DEPLOYMENT_TARGET=14.0 cargo rustc --locked --release --lib --crate-type cdylib --features capture -- -C link-arg=-Wl,-install_name,@rpath/libloom_gpui.dylib) || true
+          export MACOSX_DEPLOYMENT_TARGET=14.0 LOOM_PORTABLE=1 CARGO_PROFILE_RELEASE_STRIP=false; T="$PWD/../trial/step.py"
+          (cd ~/engine/native && python3 "$T" native cargo build --release --target-dir ~/engine/native/target)
+          (cd packages/Loom/Devkit/gpui && python3 "$T" window cargo rustc --locked --release --lib --crate-type cdylib --features capture --target-dir target -- -C link-arg=-Wl,-install_name,@rpath/libloom_gpui.dylib)
           python3 -B ../trial/test-any.py ~/engine
       - if: always()
         uses: actions/cache/save@v4
