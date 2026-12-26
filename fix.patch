@@ -23,14 +23,12 @@ index 1d7d991..92c1c6e 100644
  }
  func installLoomSandboxNatives() { LoomSandboxNatives.installed = LoomSandboxNatives(makeGlass: { Platform.current.glass.loomSurface($0, palette: { presentation.colors }) }, makeGlassGroup: { Platform.current.glass.loomGroup(spacing: $0) }) }
 diff --git a/packages/AppWiring/Tests/AppWiringTests/SkinWiringTests.swift b/packages/AppWiring/Tests/AppWiringTests/SkinWiringTests.swift
-index c551bc5..cc0c015 100644
+index c551bc5..366b09b 100644
 --- a/packages/AppWiring/Tests/AppWiringTests/SkinWiringTests.swift
 +++ b/packages/AppWiring/Tests/AppWiringTests/SkinWiringTests.swift
-@@ -43,7 +43,10 @@ final class SkinWiringTests: WiringTestCase {
-         defer { try? FileManager.default.removeItem(at: folder) }
+@@ -44,6 +44,8 @@ final class SkinWiringTests: WiringTestCase {
          let environment = LoomUIEnvironment(overrides: folder, requireSignatures: true) { LoomUIContext(theme: .light, localize: { $0 }) }
          let updates = AppScreenUpdates(resolver: environment.resolver, stamp: AppStamp([:]), source: nil, verify: { _, _, _ in false }) { nil }
-+        (LoomModals.skinned, NavigationBarStyle.skinned) = (nil, nil)
          updates.installWithSkins()
 +        XCTAssertNotNil(LoomModals.skinned)
 +        XCTAssertNotNil(NavigationBarStyle.skinned)

@@ -38,10 +38,12 @@ jobs:
         run: ../trial/prepare.sh && swift --version
       - uses: actions/cache/restore@v4
         with: { path: app/packages/Loom/Devkit/gpui/target/release/libloom_gpui.so, key: 'parts-1-${{ env.SOURCE }}' }
+      - uses: actions/cache/restore@v4
+        with: { path: app/packages/AppWiring/.build, key: 'test-1-${{ env.SOURCE }}-x', restore-keys: 'test-1-${{ env.SOURCE }}-' }
       - name: patch
         working-directory: app
         run: |
-          find . -type f -not -path './packages/TelegramHost/.build/*' -not -path './core-xprojects/*/build/*' -not -path '*/.git/*' -not -path '*/target/*' -print0 | xargs -0 touch -h -d 2020-01-01
+          find . -type f -not -path './packages/*/.build/*' -not -path './core-xprojects/*/build/*' -not -path '*/.git/*' -not -path '*/target/*' -print0 | xargs -0 touch -h -d 2020-01-01
           git apply ../trial/fix.patch && git diff --stat
       - name: test
         if: matrix.part == 'test'
