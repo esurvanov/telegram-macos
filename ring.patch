@@ -235,7 +235,7 @@ index 25368c0..e0235b2 100644
      }
  }
 diff --git a/Devkit/desktop/Tests/LoomDesktopTests/InfiniteRingTests.swift b/Devkit/desktop/Tests/LoomDesktopTests/InfiniteRingTests.swift
-index ff36ff9..a906dde 100644
+index a5b0928..41f5b09 100644
 --- a/Devkit/desktop/Tests/LoomDesktopTests/InfiniteRingTests.swift
 +++ b/Devkit/desktop/Tests/LoomDesktopTests/InfiniteRingTests.swift
 @@ -14,16 +14,11 @@ final class InfiniteRingTests: XCTestCase {
@@ -267,7 +267,7 @@ index ff36ff9..a906dde 100644
              return [red.first, red.last]
          }
          XCTAssertEqual(try left(ring("1", "", width: 80, height: 80), row: 40), [3, 5])
-@@ -104,8 +99,8 @@ final class InfiniteRingTests: XCTestCase {
+@@ -113,8 +108,8 @@ final class InfiniteRingTests: XCTestCase {
  
      func testAWideRingIsAsWideAsItsFrameAndCutByIt() throws {
          let picture = try XCTUnwrap(TestPNG.decode(try stage(ring("1", height: 40)).shot(0, 1)))
@@ -337,7 +337,7 @@ index 81513d8..3f3161f 100644
      public func arc(at time: Double) -> InfiniteProgressArc {
          func passed(since begin: Double?, of duration: Double) -> Double {
 diff --git a/Sources/LoomUI/Renderer/RadialRing.swift b/Sources/LoomUI/Renderer/RadialRing.swift
-index 3c399fb..677580a 100644
+index e33a629..5c1fe29 100644
 --- a/Sources/LoomUI/Renderer/RadialRing.swift
 +++ b/Sources/LoomUI/Renderer/RadialRing.swift
 @@ -56,15 +56,11 @@ final class InfiniteRing {
@@ -356,13 +356,13 @@ index 3c399fb..677580a 100644
 +        if pauses { motion.land(at: pause.time(at: time)) }
      }
  
-     func moves(at time: Double) -> Bool { !pause.isPaused && motion.moves(at: pause.time(at: time)) }
-@@ -74,7 +70,7 @@ final class InfiniteRing {
+     func wait(at time: Double) -> Double? {
+@@ -78,7 +74,7 @@ final class InfiniteRing {
  
  extension Painter {
      func infinite(_ e: Element, _ c: Canvas, _ bounds: CGRect, _ visible: Area) {
 -        let s = e.style, ring = InfiniteRing.of(e), now = animations.clock(e, at: time)
 +        let s = e.style, ring = e.drawn(by: InfiniteRing()), now = animations.clock(e, at: time)
          ring.update(e, at: animations.clock(e, at: time + animations.lag), pauses: animations.pausesLoops(e))
-         let circle = InfiniteProgressRing(size: bounds.size, style: ring.motion.style), arc = ring.arc(at: now), top = Double(arc.turn) - .pi / 2
-         let ink = palette.ink(s.foreground ?? s.tint, "accent")
+         let circle = InfiniteProgressRing(size: bounds.size, style: ring.motion.style), ink = palette.ink(s.foreground ?? s.tint, "accent")
+         guard circle.radius > 0, circle.lineWidth > 0, ink.a * c.alpha > 0 else { return }

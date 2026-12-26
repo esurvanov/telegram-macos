@@ -4,10 +4,10 @@ on:
 permissions: { contents: read }
 concurrency: { group: ring, cancel-in-progress: true }
 defaults: { run: { shell: bash } }
-env: { SOURCE: ebb37ac0c99b756e72dae5ecca48582db5d92ff6 }
+env: { SOURCE: 321d71fd07dea6cea4aeedd63a0166ff796285fa }
 jobs:
   ring:
-    strategy: { fail-fast: false, matrix: { part: [allcore, allcorebefore] } }
+    strategy: { fail-fast: false, matrix: { part: [broken, all, allbefore, allcore, allcorebefore] } }
     name: ${{ matrix.part }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -29,7 +29,7 @@ jobs:
         run: |
           git apply ../trial/ring.patch
           [ '${{ matrix.part }}' != broken ] || sed -i '/if sweep == nil, shown.end - shown.start/d' Sources/LoomCore/InfiniteProgressMotion.swift
-          [ '${{ matrix.part }}' != allcorebefore ] || git checkout .
+          [ '${{ matrix.part }}' != allcorebefore -a '${{ matrix.part }}' != allbefore ] || git checkout .
           git diff --stat
       - id: engine
         if: "!contains(matrix.part, 'core')"
