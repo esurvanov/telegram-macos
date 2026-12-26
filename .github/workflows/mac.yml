@@ -6,49 +6,49 @@ concurrency: { group: mac-fix, cancel-in-progress: true }
 jobs:
   try1:
     uses: ./.github/workflows/mac-part.yml
-    with: { part: test, machine: macos-26 }
+    with: { part: test, machine: macos-15-intel }
   try2:
     needs: try1
-    if: always() && needs.try1.result == 'cancelled'
+    if: always() && needs.try1.result != 'skipped' && needs.try1.outputs.got != 'yes'
     uses: ./.github/workflows/mac-part.yml
-    with: { part: test, machine: macos-15-intel }
+    with: { part: test, machine: macos-26 }
   try3:
     needs: try2
-    if: always() && needs.try2.result == 'cancelled'
+    if: always() && needs.try2.result != 'skipped' && needs.try2.outputs.got != 'yes'
     uses: ./.github/workflows/mac-part.yml
-    with: { part: test, machine: macos-26 }
+    with: { part: test, machine: macos-15-intel }
   try4:
     needs: try3
-    if: always() && needs.try3.result == 'cancelled'
+    if: always() && needs.try3.result != 'skipped' && needs.try3.outputs.got != 'yes'
     uses: ./.github/workflows/mac-part.yml
-    with: { part: test, machine: macos-15-intel }
+    with: { part: test, machine: macos-26 }
   try5:
     needs: try4
-    if: always() && needs.try4.result == 'cancelled'
+    if: always() && needs.try4.result != 'skipped' && needs.try4.outputs.got != 'yes'
     uses: ./.github/workflows/mac-part.yml
-    with: { part: test, machine: macos-26 }
+    with: { part: test, machine: macos-15-intel }
   try6:
     needs: try5
-    if: always() && needs.try5.result == 'cancelled'
+    if: always() && needs.try5.result != 'skipped' && needs.try5.outputs.got != 'yes'
     uses: ./.github/workflows/mac-part.yml
-    with: { part: test, machine: macos-15-intel }
+    with: { part: test, machine: macos-26 }
   try7:
     needs: try6
-    if: always() && needs.try6.result == 'cancelled'
+    if: always() && needs.try6.result != 'skipped' && needs.try6.outputs.got != 'yes'
     uses: ./.github/workflows/mac-part.yml
-    with: { part: test, machine: macos-26 }
+    with: { part: test, machine: macos-15-intel }
   try8:
     needs: try7
-    if: always() && needs.try7.result == 'cancelled'
-    uses: ./.github/workflows/mac-part.yml
-    with: { part: test, machine: macos-15-intel }
-  try9:
-    needs: try8
-    if: always() && needs.try8.result == 'cancelled'
+    if: always() && needs.try7.result != 'skipped' && needs.try7.outputs.got != 'yes'
     uses: ./.github/workflows/mac-part.yml
     with: { part: test, machine: macos-26 }
-  try10:
-    needs: try9
-    if: always() && needs.try9.result == 'cancelled'
+  try9:
+    needs: try8
+    if: always() && needs.try8.result != 'skipped' && needs.try8.outputs.got != 'yes'
     uses: ./.github/workflows/mac-part.yml
     with: { part: test, machine: macos-15-intel }
+  try10:
+    needs: try9
+    if: always() && needs.try9.result != 'skipped' && needs.try9.outputs.got != 'yes'
+    uses: ./.github/workflows/mac-part.yml
+    with: { part: test, machine: macos-26 }

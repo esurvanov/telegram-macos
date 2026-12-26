@@ -1,5 +1,5 @@
 name: One part on macOS, trial
-on: { workflow_call: { inputs: { part: { type: string }, machine: { type: string } } } }
+on: { workflow_call: { inputs: { part: { type: string }, machine: { type: string } }, outputs: { got: { value: '${{ jobs.mac.outputs.got }}' } } } }
 permissions: { contents: read }
 defaults: { run: { shell: bash } }
 env: { FIX: 040e0d3b8713365a70488f1a8d6ef82dd24c9b4b }
@@ -8,7 +8,10 @@ jobs:
     name: ${{ inputs.part }}-${{ inputs.machine }}
     runs-on: ${{ inputs.machine }}
     timeout-minutes: 350
+    outputs: { got: '${{ steps.got.outputs.got }}' }
     steps:
+      - id: got
+        run: echo got=yes >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with: { path: trial, persist-credentials: false }
       - uses: actions/checkout@v4
