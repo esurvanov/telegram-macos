@@ -1,0 +1,47 @@
+name: Test of reading ahead the chats on screen, trial
+on:
+  push: { branches: [try-linux-app], paths: [test-preload.py, preload.patch, .github/workflows/preload-test.yml] }
+permissions: { contents: read }
+concurrency: { group: preload-test, cancel-in-progress: true }
+defaults: { run: { shell: bash } }
+env:
+  SOURCE: 9586b92d2f94
+  CALLS: calls-1-7451ff602d2493ed114f3c6675afcc08e84a2227
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: trial, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { repository: TelegramMessenger/telegram-macos, ref: loom, path: app, persist-credentials: false }
+      - working-directory: app
+        run: git log -1 --format='%H %cd' && test "$(git rev-parse --short=12 HEAD)" = "$SOURCE"
+      - uses: actions/cache/restore@v4
+        with: { path: "app/core-xprojects/calls/build\napp/core-xprojects/ffmpeg/build", key: '${{ env.CALLS }}', fail-on-cache-miss: true }
+      - id: engine
+        uses: actions/cache@v4
+        with: { path: ~/engine, key: 'engine-1-${{ env.SOURCE }}' }
+      - name: prepare
+        working-directory: app
+        run: ../trial/prepare.sh swift
+      - name: engine
+        if: steps.engine.outputs.cache-hit != 'true'
+        working-directory: app
+        run: |
+          python3 -B tools/engine/stage.py ~/engine
+          rm -rf ~/engine/cache
+          cargo build --release --manifest-path ~/engine/native/Cargo.toml
+          rm -rf ~/engine/native/target/release/{deps,build,incremental,.fingerprint}
+      - uses: actions/cache/restore@v4
+        with: { path: app/packages/ChatListUI/.build, key: 'preload-1-${{ env.SOURCE }}-x', restore-keys: 'preload-1-${{ env.SOURCE }}-' }
+      - name: patch
+        working-directory: app
+        run: git apply ../trial/preload.patch && git diff --stat
+      - name: test
+        working-directory: app
+        run: python3 -B ../trial/test-preload.py
+      - if: always()
+        uses: actions/cache/save@v4
+        with: { path: app/packages/ChatListUI/.build, key: 'preload-1-${{ env.SOURCE }}-${{ github.run_id }}' }

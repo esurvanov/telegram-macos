@@ -1,0 +1,121 @@
+diff --git a/packages/ChatListUI/Sources/ChatListUI/ChatListController.swift b/packages/ChatListUI/Sources/ChatListUI/ChatListController.swift
+index e2f9a38af..01f20533d 100644
+--- a/packages/ChatListUI/Sources/ChatListUI/ChatListController.swift
++++ b/packages/ChatListUI/Sources/ChatListUI/ChatListController.swift
+@@ -507,6 +507,7 @@ public final class ChatListSession<Context: AccountContextProtocol>: PeerListSes
+             previous.onScrollEvent = nil
+             previous.onScrolled = nil
+             previous.onScrolledAway = nil
++            previous.onPreloadChange = nil
+             previous.onLiveScrollEnd = nil
+             previous.onLoadMore = nil
+             previous.makeItem = nil
+@@ -569,6 +570,7 @@ public final class ChatListSession<Context: AccountContextProtocol>: PeerListSes
+         loomRows.onScrolledAway = { [weak self] away in
+             self?.pane.scrolledAway = away
+         }
++        loomRows.onPreloadChange = { [weak self] in self?.updatePreload() }
+         loomRows.onLiveScrollEnd = { [weak self] in
+             self?.storyRevealDidEndLiveScroll()
+         }
+@@ -588,9 +590,13 @@ public final class ChatListSession<Context: AccountContextProtocol>: PeerListSes
+     private func applyPreparedRows() {
+         loomRows?.flush()
+         readyOnce()
++        updatePreload()
++    }
++
++    private func updatePreload() {
+         guard let loomRows, page?.isOnScreen == true else { return }
+         let preloads = switch mode { case .plain, .folder: hasLater.with { $0 == false }; default: false }
+-        context.account.viewTracker.chatListPreloadItems.set(.single(preloads ? Set(loomRows.preload) : []) |> delay(0.2, queue: prepareQueue))
++        context.account.viewTracker.chatListPreloadItems.set(.single(preloads ? Set(loomRows.preload).union(loomRows.preloadOnScreen) : []) |> delay(0.2, queue: prepareQueue))
+     }
+ 
+     public override func updateSwipingState(_ state: LoomSwipeTracker, controller: LoomScreenHost, isPrevious: Bool) {
+diff --git a/packages/ChatListUI/Sources/ChatListUI/ChatListLoomBody.swift b/packages/ChatListUI/Sources/ChatListUI/ChatListLoomBody.swift
+index 4de5203ac..4eb37cd69 100644
+--- a/packages/ChatListUI/Sources/ChatListUI/ChatListLoomBody.swift
++++ b/packages/ChatListUI/Sources/ChatListUI/ChatListLoomBody.swift
+@@ -194,6 +194,11 @@ final class ChatListLoomBody {
+     private var shownFolderId = ChatListFilter.allChats.folderSharingId
+     private(set) var order: [String] = []
+     private(set) var preload: [ChatHistoryPreloadItem] = []
++    private var preloadStart = 0
++    var onPreloadChange: (() -> Void)?
++    var preloadOnScreen: [ChatHistoryPreloadItem] {
++        ChatListLoomRows.preloadItems(order: order, entries: entries, from: preloadStart, accountPeerId: context.peerId)
++    }
+     private var lastScrollY: CGFloat?
+     private var preparationWindow: (height: CGFloat, nearTop: Bool)?
+     private var lastTopRequest: TimeInterval = 0
+@@ -969,6 +974,8 @@ final class ChatListLoomBody {
+             if let previous, previous != y { self.closeIdleReveal() }
+             let height = element.frame.height
+             if height > 0 { self.updateWindow(height: height, nearTop: y <= height * 0.5) }
++            let start = max(0, Int(y / ChatListLoomRows.rowHeight))
++            if start != self.preloadStart { self.preloadStart = start; self.onPreloadChange?() }
+             if height > 0 { self.onScrolledAway?(y > height) }
+             if y > StoryRevealModel.scrolledAwayOffset { self.onScrolled?() }
+             if self.liveStart != nil { self.updateAutohide(element) }
+diff --git a/packages/ChatListUI/Sources/ChatListUI/ChatListLoomRowsCache.swift b/packages/ChatListUI/Sources/ChatListUI/ChatListLoomRowsCache.swift
+index acc0d7197..f7708b419 100644
+--- a/packages/ChatListUI/Sources/ChatListUI/ChatListLoomRowsCache.swift
++++ b/packages/ChatListUI/Sources/ChatListUI/ChatListLoomRowsCache.swift
+@@ -196,9 +196,18 @@ extension ChatListLoomRows {
+ 
+     static let rowHeight: CGFloat = 70
+     static let deferThreshold = 8
+-    private static let preloadLimit = 30
++    static let preloadLimit = 30
+     private static let pendingShape = LoomShape.of(sorted: ["height", "id", "kind", "next"])
+ 
++    static func preloadItem(_ entry: UIChatListEntry, accountPeerId: PeerId) -> ChatHistoryPreloadItem? {
++        guard case let .chat(item, _, _, _, _, _, _, _, _, _, _, _) = entry else { return nil }
++        return ChatHistoryPreloadItem(index: entry.index, threadId: nil, isMuted: item.isMuted, hasUnread: !unreadBadge(item.readCounters, mention: item.hasUnseenMentions, transfer: chatListHasUnreadIncomingGramTransfer(item.messages.map { $0._asMessage() }, readState: item.readCounters, accountPeerId: accountPeerId)).isEmpty)
++    }
++
++    static func preloadItems(order: [String], entries: [String: AppearanceWrapperEntry<UIChatListEntry>], from start: Int, accountPeerId: PeerId) -> [ChatHistoryPreloadItem] {
++        order.dropFirst(start).prefix(preloadLimit).compactMap { entries[$0].flatMap { preloadItem($0.entry, accountPeerId: accountPeerId) } }
++    }
++
+     static func pendingRecord(key: String, next: String = "") -> Value {
+         .record(LoomRecord(shape: pendingShape, values: [.double(Double(rowHeight)), .string(key), .string("pending"), .string(next)]))
+     }
+@@ -361,9 +370,7 @@ extension ChatListLoomRows {
+             }
+             if zone == 0, !hasPinned, case .chat = entry.entry { zone = 2 }
+             if !hideContent, case let .chat(_, _, _, _, _, _, _, hidden, _, _, _, _) = entry.entry, hidden { hideContent = true }
+-            if preload.count < preloadLimit, case let .chat(item, _, _, _, _, _, _, _, _, _, _, _) = entry.entry {
+-                preload.append(ChatHistoryPreloadItem(index: entry.entry.index, threadId: nil, isMuted: item.isMuted, hasUnread: !unreadBadge(item.readCounters, mention: item.hasUnseenMentions, transfer: chatListHasUnreadIncomingGramTransfer(item.messages.map { $0._asMessage() }, readState: item.readCounters, accountPeerId: context.peerId)).isEmpty))
+-            }
++            if preload.count < preloadLimit, let item = preloadItem(entry.entry, accountPeerId: context.peerId) { preload.append(item) }
+             byKey[key] = entry
+             if autohide == nil, let status = hideStatus(entry.entry) {
+                 let archive: Bool
+@@ -930,9 +937,7 @@ extension ChatListLoomRows {
+             nextPreload.reserveCapacity(preloadLimit)
+             for entry in entries {
+                 if nextPreload.count >= preloadLimit { break }
+-                if case let .chat(item, _, _, _, _, _, _, _, _, _, _, _) = entry.entry {
+-                    nextPreload.append(ChatHistoryPreloadItem(index: entry.entry.index, threadId: nil, isMuted: item.isMuted, hasUnread: !unreadBadge(item.readCounters, mention: item.hasUnseenMentions, transfer: chatListHasUnreadIncomingGramTransfer(item.messages.map { $0._asMessage() }, readState: item.readCounters, accountPeerId: context.peerId)).isEmpty))
+-                }
++                if let item = preloadItem(entry.entry, accountPeerId: context.peerId) { nextPreload.append(item) }
+             }
+             preload = nextPreload
+         }
+diff --git a/packages/ChatListUI/Tests/ChatListUITests/ChatListLoomRowsTests.swift b/packages/ChatListUI/Tests/ChatListUITests/ChatListLoomRowsTests.swift
+index 15d2c16f2..77ad85c39 100644
+--- a/packages/ChatListUI/Tests/ChatListUITests/ChatListLoomRowsTests.swift
++++ b/packages/ChatListUI/Tests/ChatListUITests/ChatListLoomRowsTests.swift
+@@ -368,6 +368,10 @@ final class ChatListLoomRowsTests: XCTestCase {
+                 XCTAssertEqual(sections.preloadEnd, gap < 30 ? 31 : 30)
+             }
+         }
++        let keys = chats.map { ChatListLoomRows.key($0.entry.stableId) }, byKey = Dictionary(uniqueKeysWithValues: zip(keys, chats))
++        for start in [0, 10, 40] {
++            XCTAssertEqual(ChatListLoomRows.preloadItems(order: keys, entries: byKey, from: start, accountPeerId: users[0].id).map(\.index), chats.dropFirst(start).prefix(30).map(\.entry.index))
++        }
+         let small = Array(chats.prefix(8)), ad = ChatListLoomBench.entries(Array(items.prefix(8)), mix: "ads")[0], hidden = ChatListLoomBench.entries(Array(items.prefix(8)), mix: "hidden")[7]
+         for (entries, head, pins, isHidden) in [([space], 1, 0, false), ([space, ad, small[3]], 1, 0, false), ([space, ad, small[1], small[2], hidden], 2, 2, true), ([small[4], small[0], space, small[1], small[5]], 1, 1, false), ([small[0], small[1], small[4], small[2], hidden], 0, 2, true)] {
+             let s = try XCTUnwrap(ChatListLoomRows.deltaSections(entries))
