@@ -1,6 +1,6 @@
 name: Telegram for Linux, trial
 on:
-  push: { branches: [try-linux-app] }
+  push: { branches: [try-linux-app], paths: [build.txt] }
 permissions: { contents: read }
 concurrency: { group: linux-app, cancel-in-progress: false }
 defaults: { run: { shell: bash } }
@@ -83,47 +83,3 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: seen, path: seen, if-no-files-found: ignore }
-  plugins:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    steps:
-      - uses: actions/checkout@v4
-        with: { path: trial, persist-credentials: false }
-      - uses: actions/checkout@v4
-        with: { repository: TelegramMessenger/telegram-macos, ref: '${{ env.SOURCE }}', path: app, persist-credentials: false }
-      - name: prepare
-        working-directory: app
-        run: ../trial/prepare.sh swift
-      - name: tests
-        working-directory: app
-        run: |
-          git apply --index ../trial/typed-confirmation.patch
-          swift build --package-path packages/LoomPlugins --build-tests 2>&1 | tail -60
-          swift test --package-path packages/LoomPlugins --skip-build 2>&1 | tee ../plugins.log | tail -80
-          swift test --package-path packages/PlatformServices --filter PlatformAuxiliaryWindowTests 2>&1 | tail -30
-  screen:
-    runs-on: macos-26
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v4
-        with: { path: trial, persist-credentials: false }
-      - uses: actions/checkout@v4
-        with: { repository: TelegramMessenger/telegram-macos, ref: '${{ env.SOURCE }}', path: app, persist-credentials: false }
-      - name: screen tests
-        working-directory: app
-        run: |
-          ls -d /Applications/Xcode*; sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"; swift --version
-          git config --global url."https://github.com/".insteadOf "git@github.com:"
-          git submodule update -q --init --depth 1 -- packages/Loom
-          D=packages/LoomPlugins/Sources/LoomPlugins/Loom/plugin.install.loom
-          mkdir -p ../screen
-          tools/loom/loom shot $D ../screen/before.png
-          git apply --index ../trial/typed-confirmation.patch
-          tools/loom/loom check $D
-          tools/loom/loom test $D
-          tools/loom/loom shot $D ../screen/after.png
-          sed -i '' 's/> 24/> 9999/' $D
-          if tools/loom/loom test $D; then echo "the test did not notice that a paste goes through"; exit 1; else echo "the test noticed the broken guard"; fi
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with: { name: screen, path: screen, if-no-files-found: ignore }

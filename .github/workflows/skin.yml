@@ -1,0 +1,32 @@
+name: Skin on Linux, trial
+on:
+  push: { branches: [try-linux-app], paths: [look-skin.sh, .github/workflows/skin.yml] }
+permissions: { contents: read }
+concurrency: { group: linux-skin, cancel-in-progress: true }
+defaults: { run: { shell: bash } }
+env:
+  SOURCE: 781c15562d4551176f1ca27372a832a67ce98e99
+jobs:
+  skin:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: trial, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { repository: TelegramMessenger/telegram-macos, ref: '${{ env.SOURCE }}', path: app, persist-credentials: false }
+      - uses: actions/cache/restore@v4
+        with: { path: ~/engine, key: 'engine-1-${{ env.SOURCE }}', fail-on-cache-miss: true }
+      - uses: actions/cache/restore@v4
+        with: { path: "app/core-xprojects/calls/build\napp/core-xprojects/ffmpeg/build", key: 'calls-1-7451ff602d2493ed114f3c6675afcc08e84a2227', fail-on-cache-miss: true }
+      - uses: actions/cache/restore@v4
+        with: { path: app/packages/TelegramHost/.build, key: 'app-1-${{ env.SOURCE }}-x', restore-keys: 'app-1-${{ env.SOURCE }}-' }
+      - name: prepare
+        working-directory: app
+        run: ../trial/prepare.sh swift
+      - name: skin
+        working-directory: app
+        run: ../trial/look-skin.sh "$PWD/../skin"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: skin, path: skin, if-no-files-found: ignore }
