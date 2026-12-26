@@ -6,7 +6,7 @@ concurrency: { group: ring-app, cancel-in-progress: true }
 defaults: { run: { shell: bash } }
 env:
   SOURCE: ba701d9c5cd708a1165000ed496b6765827da4f1
-  CALLS: calls-1-7451ff602d2493ed114f3c6675afcc08e84a2227
+  CALLS: calls-2-ba701d9c5cd708a1165000ed496b6765827da4f1
 jobs:
   engine:
     runs-on: ubuntu-24.04
@@ -29,8 +29,28 @@ jobs:
           rm -rf ~/engine/cache
           cargo build --release --manifest-path ~/engine/native/Cargo.toml
           rm -rf ~/engine/native/target/release/{deps,build,incremental,.fingerprint}
+  calls:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - id: kept
+        uses: actions/cache@v4
+        with: { path: "app/core-xprojects/calls/build\napp/core-xprojects/ffmpeg/build", key: '${{ env.CALLS }}' }
+      - if: steps.kept.outputs.cache-hit != 'true'
+        uses: actions/checkout@v4
+        with: { path: trial, persist-credentials: false }
+      - if: steps.kept.outputs.cache-hit != 'true'
+        uses: actions/checkout@v4
+        with: { repository: TelegramMessenger/telegram-macos, ref: '${{ env.SOURCE }}', path: app, persist-credentials: false }
+      - if: steps.kept.outputs.cache-hit != 'true'
+        working-directory: app
+        run: |
+          ../trial/prepare.sh
+          python3 -B core-xprojects/calls/calls.py core-xprojects/ffmpeg/build --ffmpeg --jobs 4
+          python3 -B core-xprojects/calls/calls.py core-xprojects/calls/build --jobs 4 --arch x64
+          du -sh core-xprojects/{calls,ffmpeg}/build
   app:
-    needs: engine
+    needs: [engine, calls]
     strategy: { fail-fast: false, matrix: { part: [before, after] } }
     name: ${{ matrix.part }}
     runs-on: ubuntu-24.04
