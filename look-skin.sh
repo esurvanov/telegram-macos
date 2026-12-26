@@ -22,6 +22,7 @@ shot() {
 ( shot desktop choose --open settings.appearance --wait 45 --tap skin.tdesktop --wait 40 ) &
 ( shot builtin choose --open settings.appearance --wait 10 --tap skin.builtin --wait 30 ) &
 wait
+note "helpers" "$(sysctl kernel.apparmor_restrict_unprivileged_userns 2>&1; for f in LoomCompileService LoomAssetService; do p=packages/TelegramHost/.build/debug/$f; ls -ld "$p" 2>&1; readelf -d "$p" | grep -iE 'runpath|rpath'; env -u LD_LIBRARY_PATH ldd "$p" | grep 'not found'; done; sudo dmesg | grep -iE 'loom|telegram|apparmor|seccomp' | tail -6)"
 note "log" "$(grep -v 'no such table' "$out/desktop-choose.log" | tail -n 15 | cut -c1-300)"
 note "cards" "$(python3 -c 'import json,sys
 for f in sys.argv[1:]: print(f.split("/")[-1], sorted({e["id"] for e in json.load(open(f)) if str(e.get("id","")).startswith(("skin","createSkin"))}))' "$out"/*-choose.json 2>&1)"

@@ -7,3 +7,5 @@ sudo apt-get install -yqq --no-install-recommends libasound2t64 libpulse0 libpip
   libxcb1 libwayland-client0 libx11-xcb1 libxcb-randr0 libxcb-xfixes0 mesa-vulkan-drivers fonts-dejavu-core fonts-noto-core fonts-noto-color-emoji python3-pil > /dev/null
 missing=$(LD_LIBRARY_PATH="$HOME/swift-run" ldd packages/TelegramHost/.build/debug/Telegram | grep "not found" || true)
 [ -z "$missing" ] || { echo "missing: $missing"; exit 1; }
+sudo mkdir -p /usr/local/lib/swift/linux
+sudo cp -a "$HOME"/swift-run/. /usr/local/lib/swift/linux/

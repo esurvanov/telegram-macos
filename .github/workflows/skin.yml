@@ -47,7 +47,7 @@ jobs:
         run: ../trial/prepare-run.sh
       - name: skin
         working-directory: app
-        run: LD_LIBRARY_PATH="$HOME/swift-run" ../trial/look-skin.sh "$PWD/../skin"
+        run: ../trial/look-skin.sh "$PWD/../skin"
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: skin, path: skin, if-no-files-found: ignore }
