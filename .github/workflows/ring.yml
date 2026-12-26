@@ -1,0 +1,49 @@
+name: Waiting ring in a window that is not in front, trial
+on:
+  push: { branches: [try-linux-app], paths: [ring.patch, .github/workflows/ring.yml] }
+permissions: { contents: read }
+concurrency: { group: ring, cancel-in-progress: true }
+defaults: { run: { shell: bash } }
+env: { SOURCE: ebb37ac0c99b756e72dae5ecca48582db5d92ff6 }
+jobs:
+  ring:
+    strategy: { fail-fast: false, matrix: { part: [fixed, broken, core] } }
+    name: ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: trial, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { repository: TelegramMessenger/Loom, ref: '${{ env.SOURCE }}', path: loom, persist-credentials: false }
+      - name: tools
+        run: |
+          sudo mkdir -p /opt/swift
+          curl -fsSL --retry 5 https://download.swift.org/swift-6.4.4-release/ubuntu2404/swift-6.4.4-RELEASE/swift-6.4.4-RELEASE-ubuntu24.04.tar.gz | sudo tar -xz --strip-components=1 -C /opt/swift &
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libasound2-dev libfontconfig-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev mesa-vulkan-drivers pkg-config > /dev/null
+          wait %1
+          echo /opt/swift/usr/bin >> "$GITHUB_PATH"
+      - name: patch
+        working-directory: loom
+        run: |
+          git apply ../trial/ring.patch
+          [ '${{ matrix.part }}' != broken ] || git checkout Sources
+          git diff --stat
+      - id: engine
+        if: matrix.part != 'core'
+        uses: actions/cache@v4
+        with: { path: loom/Devkit/gpui/target/release/libloom_gpui.so, key: 'ring-engine-1-${{ env.SOURCE }}' }
+      - name: engine
+        if: matrix.part != 'core' && steps.engine.outputs.cache-hit != 'true'
+        working-directory: loom/Devkit/gpui
+        run: cargo rustc --release --locked --lib --crate-type cdylib --features capture
+      - name: test
+        run: |
+          set +e
+          if [ '${{ matrix.part }}' = core ]; then cd loom; filter='InfiniteProgressMotionTests'; else cd loom/Devkit/desktop; filter='InactivePauseTests|InfiniteRingTests'; fi
+          swift test --filter "$filter" > ~/log 2>&1; code=$?
+          note() { echo "::notice title=$1::$(head -c 3600 | sed 's/%/%25/g; s/\r//g' | awk 'NR>1{printf "%%0A"}{printf "%s",$0}')"; }
+          { echo "exit $code"; grep -E "error:|Executed|warning: unre" ~/log | cut -c1-300 | sort -u | head -30; } | note '${{ matrix.part }}'
+          tail -60 ~/log
+          exit $code

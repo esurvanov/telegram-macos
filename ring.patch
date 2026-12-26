@@ -1,0 +1,64 @@
+diff --git a/Devkit/desktop/Tests/LoomDesktopTests/InactivePauseTests.swift b/Devkit/desktop/Tests/LoomDesktopTests/InactivePauseTests.swift
+index 25368c0..b4ddb2b 100644
+--- a/Devkit/desktop/Tests/LoomDesktopTests/InactivePauseTests.swift
++++ b/Devkit/desktop/Tests/LoomDesktopTests/InactivePauseTests.swift
+@@ -230,6 +230,29 @@ final class InactivePauseTests: DesktopStageTextTestCase {
+         XCTAssertNil(frames.asked)
+     }
+ 
++    func testARingThatStandsIsNeverEmpty() throws {
++        for emptiesWhileItTurns in [false, true] {
++            let view = try show("state waits = \(emptiesWhileItTurns)\n" + column("if waits { InfiniteProgress(nil, lineWidth: 4).frame(width: 40, height: 40).id(\"ring\") }"))
++            func length(at time: Double) throws -> Double {
++                draw(at: time)
++                let ring = InfiniteRing.of(try XCTUnwrap(view.element(id: "ring"))), arc = ring.arc(at: time)
++                return Double(arc.end - arc.start)
++            }
++            if emptiesWhileItTurns { XCTAssertEqual(try length(at: 2.5), 0, accuracy: 0.01) }
++            window.isKeyWindow = false
++            draw(at: 2.5)
++            view.runtime.set("waits", .bool(true))
++            view.updateNow()
++            let held = try length(at: 2.6)
++            XCTAssertGreaterThan(held, 0.2)
++            XCTAssertEqual(try length(at: 9), held)
++            XCTAssertNil(frames.asked)
++            window.isKeyWindow = true
++            XCTAssertEqual(try length(at: 9), held, accuracy: 0.01)
++            XCTAssertGreaterThan(try length(at: 9.3), held)
++        }
++    }
++
+     func testAFieldHidesItsCaretAndGreysItsSelectionInAWindowThatIsNotInFront() throws {
+         let fields = ["TextField(\"\", text: $text)", "SearchField(\"\", text: $text, chrome: false)"]
+         for (source, theme, grey) in fields.flatMap({ [($0, LoomTheme.light, 0xdc), ($0, LoomTheme.dark, 0x46)] }) {
+diff --git a/Sources/LoomCore/InfiniteProgressMotion.swift b/Sources/LoomCore/InfiniteProgressMotion.swift
+index 81513d8..3f3161f 100644
+--- a/Sources/LoomCore/InfiniteProgressMotion.swift
++++ b/Sources/LoomCore/InfiniteProgressMotion.swift
+@@ -100,7 +100,11 @@ public struct InfiniteProgressMotion {
+         return sweep
+     }
+ 
+-    public mutating func land() { sweep = sweep.map { Sweep(from: $0.to, to: $0.to, begin: $0.begin) } }
++    public mutating func land(at time: Double) {
++        sweep = sweep.map { Sweep(from: $0.to, to: $0.to, begin: $0.begin) }
++        let shown = arc(at: time)
++        if sweep == nil, shown.end - shown.start < 0.1 { cycling = time - 0.6 }
++    }
+ 
+     public func arc(at time: Double) -> InfiniteProgressArc {
+         func passed(since begin: Double?, of duration: Double) -> Double {
+diff --git a/Sources/LoomUI/Renderer/RadialRing.swift b/Sources/LoomUI/Renderer/RadialRing.swift
+index 3c399fb..2d709d3 100644
+--- a/Sources/LoomUI/Renderer/RadialRing.swift
++++ b/Sources/LoomUI/Renderer/RadialRing.swift
+@@ -64,7 +64,7 @@ final class InfiniteRing {
+         let s = e.style
+         pause.follow(pauses, at: time)
+         if motion.apply(InfiniteProgressMotion.Style(progress: s.progress, lineWidth: s.lineWidth, inset: s.inset)) != .none { _ = motion.sweep(at: pause.time(at: time), moving: true) }
+-        if pauses { motion.land() }
++        if pauses { motion.land(at: pause.time(at: time)) }
+     }
+ 
+     func moves(at time: Double) -> Bool { !pause.isPaused && motion.moves(at: pause.time(at: time)) }
