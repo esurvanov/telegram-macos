@@ -1,0 +1,67 @@
+name: The app with the fix on Windows, trial
+on:
+  push: { branches: [try-linux-app], paths: [.github/workflows/windows-app.yml] }
+permissions: { contents: read }
+concurrency: { group: windows-app, cancel-in-progress: true }
+defaults: { run: { shell: bash } }
+env:
+  FIX: 040e0d3b8713365a70488f1a8d6ef82dd24c9b4b
+  SWIFT: https://download.swift.org/swift-6.4.4-release/windows10/swift-6.4.4-RELEASE/swift-6.4.4-RELEASE-windows10.exe
+  PYTHONUTF8: '1'
+jobs:
+  windows:
+    strategy: { fail-fast: false, matrix: { part: [app, test] } }
+    name: ${{ matrix.part }}
+    runs-on: windows-2022
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: trial, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '${{ env.FIX }}', path: app, persist-credentials: false }
+      - name: tools
+        shell: pwsh
+        run: |
+          curl.exe -fsSL --retry 5 -o swift.exe $env:SWIFT
+          $p = Start-Process .\swift.exe -ArgumentList '/quiet','/norestart','OptionsInstallAssertsToolchain=0','OptionsInstallNoAssertsToolchain=1' -Wait -PassThru
+          $before = $env:Path -split ';'
+          $all = ([Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')) -split ';'
+          $all | Where-Object { $_ -and $_ -match 'Swift' } | ForEach-Object { $_ >> $env:GITHUB_PATH; $env:Path = "$_;$env:Path" }
+          $sdk = [Environment]::GetEnvironmentVariable('SDKROOT','User'); if (-not $sdk) { $sdk = [Environment]::GetEnvironmentVariable('SDKROOT','Machine') }
+          "SDKROOT=$sdk" >> $env:GITHUB_ENV; $env:SDKROOT = $sdk
+          choco install -y --no-progress make nasm | Select-Object -Last 3
+          'C:\Program Files\NASM' >> $env:GITHUB_PATH
+          pip install -q meson ninja
+          $v = (swift --version 2>&1 | Select-Object -First 1)
+          Write-Output "::notice title=tools::installer $($p.ExitCode), $v, sdk $sdk, free $([int]((Get-PSDrive D).Free/1GB)) GB on D, $([int]((Get-PSDrive C).Free/1GB)) GB on C"
+      - name: sources
+        working-directory: app
+        run: ../trial/sources.sh
+      - uses: actions/cache/restore@v4
+        with: { path: "app/core-xprojects/calls/build\napp/core-xprojects/ffmpeg/build", key: 'windows-calls-1-${{ env.FIX }}', fail-on-cache-miss: true }
+      - uses: actions/cache/restore@v4
+        with: { path: 'D:/e', key: 'windows-engine-1-${{ env.FIX }}', fail-on-cache-miss: true }
+      - uses: actions/cache/restore@v4
+        with: { path: "app/packages/TelegramHost/.build\napp/packages/AppWiring/.build", key: 'windows-${{ matrix.part }}-1-x', restore-keys: 'windows-${{ matrix.part }}-1-' }
+      - name: build
+        if: matrix.part == 'app'
+        working-directory: app
+        run: python ../trial/step.py build python packages/TelegramHost/build.py --engine D:/e
+      - name: look
+        if: matrix.part == 'app'
+        working-directory: app
+        run: python -B ../trial/look-any.py "$(find packages/TelegramHost/.build -name Telegram.exe | head -1)" ../seen
+      - name: test
+        if: matrix.part == 'test'
+        working-directory: app
+        run: |
+          python ../trial/step.py native cargo build --release --manifest-path D:/e/native/Cargo.toml
+          (cd packages/Loom/Devkit/gpui && cargo rustc --locked --release --lib --crate-type cdylib --features capture && cp target/release/loom_gpui.dll.lib target/release/loom_gpui.lib)
+          export PATH="$PWD/packages/Loom/Devkit/gpui/target/release:$PWD/core-xprojects/calls/build/x64/lib:/d/e/native/target/release:$PATH"
+          python -B ../trial/test-any.py D:/e
+      - if: always()
+        uses: actions/cache/save@v4
+        with: { path: "app/packages/TelegramHost/.build\napp/packages/AppWiring/.build", key: 'windows-${{ matrix.part }}-1-${{ github.run_id }}' }
+      - if: always() && matrix.part == 'app'
+        uses: actions/upload-artifact@v4
+        with: { name: windows, path: seen, if-no-files-found: ignore }
