@@ -7,7 +7,7 @@ defaults: { run: { shell: bash } }
 env: { SOURCE: ebb37ac0c99b756e72dae5ecca48582db5d92ff6 }
 jobs:
   ring:
-    strategy: { fail-fast: false, matrix: { part: [fixed, broken, core] } }
+    strategy: { fail-fast: false, matrix: { part: [fixed, broken, core, all, allbefore] } }
     name: ${{ matrix.part }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -28,7 +28,8 @@ jobs:
         working-directory: loom
         run: |
           git apply ../trial/ring.patch
-          [ '${{ matrix.part }}' != broken ] || git checkout Sources
+          [ '${{ matrix.part }}' != broken ] || sed -i '/if sweep == nil, shown.end - shown.start/d' Sources/LoomCore/InfiniteProgressMotion.swift
+          [ '${{ matrix.part }}' != allbefore ] || git checkout .
           git diff --stat
       - id: engine
         if: matrix.part != 'core'
@@ -42,7 +43,7 @@ jobs:
         run: |
           set +e
           if [ '${{ matrix.part }}' = core ]; then cd loom; filter='InfiniteProgressMotionTests'; else cd loom/Devkit/desktop; filter='InactivePauseTests|InfiniteRingTests|OpeningPressStageTests'; fi
-          swift test --filter "$filter" > ~/log 2>&1; code=$?
+          case '${{ matrix.part }}' in all*) swift test > ~/log 2>&1; code=$?;; *) swift test --filter "$filter" > ~/log 2>&1; code=$?;; esac
           note() { echo "::notice title=$1::$(head -c 3600 | sed 's/%/%25/g; s/\r//g' | awk 'NR>1{printf "%%0A"}{printf "%s",$0}')"; }
           { echo "exit $code"; grep -E "error:|Executed|warning: unre" ~/log | cut -c1-300 | sort -u | head -30; } | note '${{ matrix.part }}'
           tail -60 ~/log
