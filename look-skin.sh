@@ -2,36 +2,40 @@
 set -uo pipefail
 out=$1; mkdir -p "$out" /tmp/sample; app=packages/TelegramHost/.build/debug/Telegram
 export TG_OFFLINE_SEED_MESSAGES=1 SWIFT_BACKTRACE=enable=no
-shot() { local root=$1 name=$2; shift 2; HOME="/tmp/home-$root" timeout 170 "$app" --root "/tmp/root-$root" --day --sample /tmp/sample --size 1000,1400 "$@" --shot "$out/$root-$name.png" --tree "$out/$root-$name.json" > "$out/$root-$name.log" 2>&1; echo "$root-$name: exit $?"; }
-mkdir -p /tmp/home-builtin /tmp/home-desktop /tmp/home-longer
-( shot desktop choose --open settings.appearance --wait 6 --tap skin.tdesktop --wait 15 ) &
-( shot longer choose --open settings.appearance --wait 6 --tap skin.tdesktop --wait 45 ) &
+note() { echo "::notice title=$1::$(printf '%s' "$2" | head -c 3000 | sed 's/%/%25/g' | awk 'NR>1{printf "%%0A"}{printf "%s",$0}')"; }
+shot() {
+  local root=$1 name=$2 home="/tmp/home-$1"; shift 2; mkdir -p "$home"
+  HOME=$home XDG_CONFIG_HOME=$home XDG_DATA_HOME=$home XDG_CACHE_HOME=$home timeout 150 "$app" --root "/tmp/root-$root" --day --sample /tmp/sample --size 1000,1400 "$@" \
+    --shot "$out/$root-$name.png" --tree "$out/$root-$name.json" > "$out/$root-$name.log" 2>&1
+  echo "$root-$name: exit $?" | tee -a "$out/exits.txt"
+}
+( shot desktop choose --open settings.appearance --wait 10 --tap skin.tdesktop --wait 30 ) &
+( shot builtin choose --open settings.appearance --wait 10 --tap skin.builtin --wait 30 ) &
 wait
-for look in desktop longer; do
-  echo "== $look log"; grep -v "no such table" "$out/$look-choose.log" | tail -n 25 | cut -c1-400
-  echo "== $look files"; find "/tmp/home-$look" "/tmp/root-$look" -type f -size -3000k \( -iname "*.plist" -o -ipath "*skin*" -o -iname "*setting*" -o -iname "*default*" \) | head -20
-  echo "== $look choice"; grep -rlaE "Skins\.default\.selected" "/tmp/home-$look" "/tmp/root-$look" ~/.config 2>/dev/null | head -5
-done
+note "log" "$(grep -v 'no such table' "$out/desktop-choose.log" | tail -n 15 | cut -c1-300)"
+note "choice" "$(find /tmp/home-desktop -type f -size -500k \( -iname '*.plist' -o -iname '*.conf' \) | while read -r f; do echo "$f"; strings -n 4 "$f" | grep -iE -A1 'skin' | head -8; done)"
 for look in builtin desktop; do
-  ( shot "$look" appearance --open settings.appearance --wait 8
-    shot "$look" page --open settings.general --wait 8
-    shot "$look" window --open settings.logout --wait 8 ) &
+  ( shot "$look" page --open settings.general --wait 10; shot "$look" window --open settings.logout --wait 10 ) &
 done; wait
-[ -f "$out/desktop-window.png" ] || { tail -n 5 "$out"/*.log; exit 1; }
-python3 - "$out" <<'P'
-import difflib, json, os, sys
+note "exits" "$(cat "$out/exits.txt")"
+python3 - "$out" > "$out/report.txt" 2>&1 <<'P'
+import json, os, sys
 from collections import Counter
 from PIL import Image, ImageChops
 out = sys.argv[1]
-lines = lambda name: json.dumps(json.load(open(os.path.join(out, name + ".json"))), indent=0, sort_keys=True, ensure_ascii=False).splitlines()
-for name in ("appearance", "page", "window"):
-    a, b = lines("builtin-" + name), lines("desktop-" + name)
-    changed = [l for l in difflib.unified_diff(a, b, n=0, lineterm="") if l[:1] in "+-" and l[:3] not in ("+++", "---")] if len(a) < 40000 else []
-    p, q = (Image.open(os.path.join(out, f"{look}-{name}.png")).convert("RGB") for look in ("builtin", "desktop"))
-    diff = ImageChops.difference(p, q)
-    share = sum(1 for v in diff.convert("L").resize((250, 350)).getdata() if v > 2) / 87500
-    print(f"== {name}: tree lines changed {len(changed)}, picture changed {share:.1%}, box {diff.getbbox()} of {p.size}")
-    print(" | ".join(changed[:14])[:900])
-    for look, picture in (("builtin", p), ("desktop", q)):
-        print(look, [("%02x%02x%02x" % c, n) for c, n in Counter(picture.resize((250, 350), 0).getdata()).most_common(6)])
+for name in ("choose", "page", "window"):
+    try:
+        p, q = (Image.open(os.path.join(out, f"{look}-{name}.png")).convert("RGB") for look in ("builtin", "desktop"))
+        diff = ImageChops.difference(p, q)
+        share = sum(1 for v in diff.convert("L").resize((250, 350)).getdata() if v > 2) / 87500
+        print(f"{name}: picture changed {share:.1%}, box {diff.getbbox()} of {p.size}")
+        for look, picture in (("builtin", p), ("desktop", q)):
+            print(" ", look, " ".join("%02x%02x%02x:%d" % (*c, n) for c, n in Counter(picture.resize((250, 350), 0).getdata()).most_common(6)))
+        a, b = (json.load(open(os.path.join(out, f"{look}-{name}.json"))) for look in ("builtin", "desktop"))
+        key = lambda e: json.dumps({k: v for k, v in e.items() if k not in ("id", "parent")}, sort_keys=True, ensure_ascii=False)
+        x, y = Counter(map(key, a)), Counter(map(key, b))
+        print("  elements", len(a), len(b), "only builtin", sum((x - y).values()), "only desktop", sum((y - x).values()))
+    except Exception as error: print(name, repr(error))
 P
+cat "$out/report.txt"; note "report" "$(cat "$out/report.txt")"
+[ -f "$out/desktop-window.png" ]
