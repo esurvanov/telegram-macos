@@ -1,4 +1,4 @@
-name: Waiting ring in the app on Linux, trial
+name: Waiting ring in the app on Linux, with WebKit, trial
 on:
   push: { branches: [try-linux-app], paths: [look-ring.sh, .github/workflows/ring-app.yml] }
 permissions: { contents: read }
