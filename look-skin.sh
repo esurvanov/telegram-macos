@@ -19,13 +19,13 @@ shot() {
     --shot "$out/$root-$name.png" --tree "$out/$root-$name.json" > "$out/$root-$name.log" 2>&1
   echo "$root-$name: exit $?" | tee -a "$out/exits.txt"
 }
-( shot desktop choose --open settings.appearance --wait 45 --tap skin.tdesktop --wait 40 ) &
-( shot builtin choose --open settings.appearance --wait 10 --tap skin.builtin --wait 30 ) &
-wait
+shot desktop warm --open settings.appearance --wait 100
+shot desktop choose --open settings.appearance --wait 45 --tap skin.tdesktop --wait 45
+shot builtin choose --open settings.appearance --wait 10
 note "helpers" "$(sysctl kernel.apparmor_restrict_unprivileged_userns 2>&1; for f in LoomCompileService LoomAssetService; do p=packages/TelegramHost/.build/debug/$f; ls -ld "$p" 2>&1; readelf -d "$p" | grep -iE 'runpath|rpath'; env -u LD_LIBRARY_PATH ldd "$p" | grep 'not found'; done; sudo dmesg | grep -iE 'loom|telegram|apparmor|seccomp' | tail -6)"
 note "log" "$(grep -v 'no such table' "$out/desktop-choose.log" | tail -n 15 | cut -c1-300)"
 note "cards" "$(python3 -c 'import json,sys
-for f in sys.argv[1:]: print(f.split("/")[-1], sorted({e["id"] for e in json.load(open(f)) if str(e.get("id","")).startswith(("skin","createSkin"))}))' "$out"/*-choose.json 2>&1)"
+for f in sys.argv[1:]: print(f.split("/")[-1], sorted({e["id"] for e in json.load(open(f)) if str(e.get("id","")).startswith(("skin","createSkin"))}))' "$out"/*-warm.json "$out"/*-choose.json 2>&1)"
 note "choice" "$(find /tmp/home-desktop -type f -size -500k \( -iname '*.plist' -o -iname '*.conf' \) | while read -r f; do echo "$f"; strings -n 4 "$f" | grep -iE -A1 'skin' | head -8; done)"
 for look in builtin desktop; do
   ( shot "$look" page --open settings.general --wait 10; shot "$look" window --open settings.logout --wait 10 ) &
