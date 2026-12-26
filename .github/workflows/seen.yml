@@ -1,0 +1,19 @@
+name: Seen on Linux, trial
+on:
+  push: { branches: [try-linux-app], paths: [.github/workflows/seen.yml] }
+permissions: { contents: read, actions: read }
+jobs:
+  seen:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: seen, path: seen, run-id: 51926030952, github-token: '${{ github.token }}' }
+      - run: |
+          cd seen; wc -c * | tail -20
+          note() { echo "::notice title=$1::$(head -c 60000 | sed 's/%/%25/g; s/\r//g' | awk 'NR>1{printf "%%0A"}{printf "%s",$0}')"; }
+          for f in pages click; do
+            head -30 $f.md | cut -c1-300 | note "$f head"
+            grep -viE '\| *(ok|yes|opens?) *\|' $f.md | cut -c1-260 | head -c 3500 | note "$f rest"
+            tail -12 $f.log | cut -c1-300 | note "$f log"
+          done
