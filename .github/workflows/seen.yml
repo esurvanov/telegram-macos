@@ -12,8 +12,11 @@ jobs:
       - run: |
           cd seen; wc -c * | tail -20
           note() { echo "::notice title=$1::$(head -c 60000 | sed 's/%/%25/g; s/\r//g' | awk 'NR>1{printf "%%0A"}{printf "%s",$0}')"; }
-          for f in pages click; do
-            head -30 $f.md | cut -c1-300 | note "$f head"
-            grep -viE '\| *(ok|yes|opens?) *\|' $f.md | cut -c1-260 | head -c 3500 | note "$f rest"
-            tail -12 $f.log | cut -c1-300 | note "$f log"
-          done
+          grep -P '\t(nothing|unanswered.*|unavailable|.*(error|fail|crash|hung|vanish).*)$' click.md | grep -v '(secondary)' | awk -F'\t' '{print $3"|"$1"|"$2}' | sort > dead.txt; wc -l < dead.txt | note "dead count"
+          split -C 3400 dead.txt d.; for f in d.*; do note "dead $f" < $f; done
+          python3 - > bad.txt <<'P'
+          for l in open("pages.md"):
+              c = [x.strip() for x in l.strip().strip("|").split("|")]
+              if len(c) >= 7 and c[0].startswith("`") and (c[3] or c[5] or c[6] or "hung" in c[1]): print("|".join((c[0], c[1][:40], c[2][:50], c[3][:60], c[5][:90], c[6][:160])))
+          P
+          split -C 3400 bad.txt b.; for f in b.*; do note "bad $f" < $f; done
