@@ -7,7 +7,7 @@ defaults: { run: { shell: bash } }
 env: { SOURCE: ebb37ac0c99b756e72dae5ecca48582db5d92ff6 }
 jobs:
   ring:
-    strategy: { fail-fast: false, matrix: { part: [all, allbefore] } }
+    strategy: { fail-fast: false, matrix: { part: [allcore, allcorebefore] } }
     name: ${{ matrix.part }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -29,20 +29,20 @@ jobs:
         run: |
           git apply ../trial/ring.patch
           [ '${{ matrix.part }}' != broken ] || sed -i '/if sweep == nil, shown.end - shown.start/d' Sources/LoomCore/InfiniteProgressMotion.swift
-          [ '${{ matrix.part }}' != allbefore ] || git checkout .
+          [ '${{ matrix.part }}' != allcorebefore ] || git checkout .
           git diff --stat
       - id: engine
-        if: matrix.part != 'core'
+        if: !contains(matrix.part, 'core')
         uses: actions/cache@v4
         with: { path: loom/Devkit/gpui/target/release/libloom_gpui.so, key: 'ring-engine-1-${{ env.SOURCE }}' }
       - name: engine
-        if: matrix.part != 'core' && steps.engine.outputs.cache-hit != 'true'
+        if: !contains(matrix.part, 'core') && steps.engine.outputs.cache-hit != 'true'
         working-directory: loom/Devkit/gpui
         run: cargo rustc --release --locked --lib --crate-type cdylib --features capture
       - name: test
         run: |
           set +e
-          if [ '${{ matrix.part }}' = core ]; then cd loom; filter='InfiniteProgressMotionTests'; else cd loom/Devkit/desktop; filter='InactivePauseTests|InfiniteRingTests|OpeningPressStageTests'; fi
+          if [[ '${{ matrix.part }}' = *core* ]]; then cd loom; filter='InfiniteProgressMotionTests'; else cd loom/Devkit/desktop; filter='InactivePauseTests|InfiniteRingTests|OpeningPressStageTests'; fi
           case '${{ matrix.part }}' in all*) swift test > ~/log 2>&1; code=$?;; *) swift test --filter "$filter" > ~/log 2>&1; code=$?;; esac
           note() { echo "::notice title=$1::$(head -c 3600 | sed 's/%/%25/g; s/\r//g' | awk 'NR>1{printf "%%0A"}{printf "%s",$0}')"; }
           { echo "exit $code"; grep -E "^Test Case .* failed" ~/log | sed "s/^Test Case '//; s/' failed.*//" | sort -u; grep -B1 "Executed" ~/log | grep -A1 "All tests\|debug.xctest" | tail -2; tail -2 ~/log; } | note 'failed in ${{ matrix.part }}'
