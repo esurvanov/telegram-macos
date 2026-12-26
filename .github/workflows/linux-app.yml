@@ -1,0 +1,84 @@
+name: Telegram for Linux, trial
+on:
+  push: { branches: [try-linux-app] }
+permissions: { contents: read }
+concurrency: { group: linux-app, cancel-in-progress: true }
+defaults: { run: { shell: bash } }
+env:
+  SOURCE: 7451ff602d2493ed114f3c6675afcc08e84a2227
+jobs:
+  engine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - id: kept
+        uses: actions/cache@v4
+        with: { path: ~/engine, key: 'engine-1-${{ env.SOURCE }}' }
+      - if: steps.kept.outputs.cache-hit != 'true'
+        uses: actions/checkout@v4
+        with: { path: trial, persist-credentials: false }
+      - if: steps.kept.outputs.cache-hit != 'true'
+        uses: actions/checkout@v4
+        with: { repository: TelegramMessenger/telegram-macos, ref: '${{ env.SOURCE }}', path: app, persist-credentials: false }
+      - if: steps.kept.outputs.cache-hit != 'true'
+        working-directory: app
+        run: |
+          ../trial/prepare.sh swift
+          python3 -B tools/engine/stage.py ~/engine
+          rm -rf ~/engine/cache
+          cargo build --release --manifest-path ~/engine/native/Cargo.toml
+          rm -rf ~/engine/native/target/release/{deps,build,incremental,.fingerprint}
+          du -sh ~/engine
+  calls:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - id: kept
+        uses: actions/cache@v4
+        with: { path: "app/core-xprojects/calls/build\napp/core-xprojects/ffmpeg/build", key: 'calls-1-${{ env.SOURCE }}' }
+      - if: steps.kept.outputs.cache-hit != 'true'
+        uses: actions/checkout@v4
+        with: { path: trial, persist-credentials: false }
+      - if: steps.kept.outputs.cache-hit != 'true'
+        uses: actions/checkout@v4
+        with: { repository: TelegramMessenger/telegram-macos, ref: '${{ env.SOURCE }}', path: app, persist-credentials: false }
+      - if: steps.kept.outputs.cache-hit != 'true'
+        working-directory: app
+        run: |
+          ../trial/prepare.sh
+          python3 -B core-xprojects/calls/calls.py core-xprojects/ffmpeg/build --ffmpeg --jobs 4
+          python3 -B core-xprojects/calls/calls.py core-xprojects/calls/build --jobs 4 --arch x64
+          du -sh core-xprojects/{calls,ffmpeg}/build
+  app:
+    needs: [engine, calls]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: trial, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { repository: TelegramMessenger/telegram-macos, ref: '${{ env.SOURCE }}', path: app, persist-credentials: false }
+      - uses: actions/cache/restore@v4
+        with: { path: ~/engine, key: 'engine-1-${{ env.SOURCE }}', fail-on-cache-miss: true }
+      - uses: actions/cache/restore@v4
+        with: { path: "app/core-xprojects/calls/build\napp/core-xprojects/ffmpeg/build", key: 'calls-1-${{ env.SOURCE }}', fail-on-cache-miss: true }
+      - id: built
+        uses: actions/cache/restore@v4
+        with: { path: app/packages/TelegramHost/.build, key: 'app-1-${{ env.SOURCE }}-${{ github.run_id }}', restore-keys: 'app-1-${{ env.SOURCE }}-' }
+      - name: prepare
+        working-directory: app
+        run: ../trial/prepare.sh swift
+      - name: build
+        working-directory: app
+        run: packages/TelegramHost/build.py --engine ~/engine
+      - if: always()
+        run: df -h /; du -sh app/packages/TelegramHost/.build || true
+      - if: always()
+        uses: actions/cache/save@v4
+        with: { path: app/packages/TelegramHost/.build, key: 'app-1-${{ env.SOURCE }}-${{ github.run_id }}' }
+      - name: look
+        working-directory: app
+        run: ../trial/look.sh "$PWD/../seen"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: seen, path: seen, if-no-files-found: ignore }
