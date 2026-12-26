@@ -6,7 +6,7 @@ concurrency: { group: preload-test, cancel-in-progress: true }
 defaults: { run: { shell: bash } }
 env:
   SOURCE: 8ca88c7fca4a462191485e784a87b46961f10e9d
-  CALLS: calls-1-7451ff602d2493ed114f3c6675afcc08e84a2227
+  CALLS: calls-2-ba701d9c5cd708a1165000ed496b6765827da4f1
 jobs:
   test:
     runs-on: ubuntu-24.04
@@ -16,14 +16,21 @@ jobs:
         with: { path: trial, persist-credentials: false }
       - uses: actions/checkout@v4
         with: { repository: TelegramMessenger/telegram-macos, ref: '${{ env.SOURCE }}', path: app, persist-credentials: false }
-      - uses: actions/cache/restore@v4
-        with: { path: "app/core-xprojects/calls/build\napp/core-xprojects/ffmpeg/build", key: '${{ env.CALLS }}', fail-on-cache-miss: true }
+      - id: calls
+        uses: actions/cache/restore@v4
+        with: { path: "app/core-xprojects/calls/build\napp/core-xprojects/ffmpeg/build", key: '${{ env.CALLS }}' }
       - id: engine
         uses: actions/cache@v4
         with: { path: ~/engine, key: 'engine-1-${{ env.SOURCE }}' }
       - name: prepare
         working-directory: app
         run: ../trial/prepare.sh swift
+      - name: calls
+        if: steps.calls.outputs.cache-hit != 'true'
+        working-directory: app
+        run: |
+          python3 -B core-xprojects/calls/calls.py core-xprojects/ffmpeg/build --ffmpeg --jobs 4
+          python3 -B core-xprojects/calls/calls.py core-xprojects/calls/build --jobs 4 --arch x64
       - name: engine
         if: steps.engine.outputs.cache-hit != 'true'
         working-directory: app
