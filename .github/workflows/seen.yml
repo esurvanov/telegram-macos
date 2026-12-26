@@ -8,15 +8,17 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/download-artifact@v4
-        with: { name: seen, path: seen, run-id: 51926030952, github-token: '${{ github.token }}' }
+        with: { name: skin, path: skin, run-id: 51940123594, github-token: '${{ github.token }}' }
       - run: |
-          cd seen; wc -c * | tail -20
-          note() { echo "::notice title=$1::$(head -c 60000 | sed 's/%/%25/g; s/\r//g' | awk 'NR>1{printf "%%0A"}{printf "%s",$0}')"; }
-          grep -P '\t(nothing|unanswered.*|unavailable|.*(error|fail|crash|hung|vanish).*)$' click.md | grep -v '(secondary)' | awk -F'\t' '{print $3"|"$1"|"$2}' | sort > dead.txt; wc -l < dead.txt | note "dead count"
-          split -C 3400 dead.txt d.; for f in d.*; do note "dead $f" < $f; done
-          python3 - > bad.txt <<'P'
-          for l in open("pages.md"):
-              c = [x.strip() for x in l.strip().strip("|").split("|")]
-              if len(c) >= 7 and c[0].startswith("`") and (c[3] or c[5] or c[6] or "hung" in c[1]): print("|".join((c[0], c[1][:40], c[2][:50], c[3][:60], c[5][:90], c[6][:160])))
+          cd skin
+          note() { echo "::notice title=$1::$(head -c 3600 | sed 's/%/%25/g; s/\r//g' | awk 'NR>1{printf "%%0A"}{printf "%s",$0}')"; }
+          for f in builtin-page desktop-page builtin-window desktop-window; do
+            python3 - $f.json <<'P' | note "$f"
+          import json, sys
+          e = json.load(open(sys.argv[1]))
+          print(len(e), "keys", sorted({k for x in e for k in x}))
+          for x in e:
+              if str(x.get("id", "")).startswith(("navigation", "modal")): print(json.dumps({k: v for k, v in x.items() if k not in ("parent",)}, ensure_ascii=False)[:230])
+          for x in e[:14]: print("-", json.dumps(x, ensure_ascii=False)[:150])
           P
-          split -C 3400 bad.txt b.; for f in b.*; do note "bad $f" < $f; done
+          done
