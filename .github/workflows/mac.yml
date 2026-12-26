@@ -20,6 +20,11 @@ jobs:
         run: |
           ls -d /Applications/Xcode*.app; sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | grep -viE 'beta|_rc' | sort -V | tail -1)"
           swift --version; cargo --version; python3 --version; df -h / | tail -1
+          mkdir -p ~/bin ~/lean
+          curl -fsSL --retry 5 -o flatc.zip https://github.com/google/flatbuffers/releases/download/v24.12.23/Mac.flatc.binary.zip && unzip -qo flatc.zip -d ~/bin && chmod +x ~/bin/flatc
+          curl -fsSL --retry 5 https://github.com/leanprover/lean4/releases/download/v4.36.0/lean-4.36.0-darwin_aarch64.tar.zst | zstd -dc | tar -x --strip-components=1 -C ~/lean
+          echo "$HOME/bin" >> "$GITHUB_PATH"; echo "LEAN_TOOLCHAIN=$HOME/lean" >> "$GITHUB_ENV"
+          ~/bin/flatc --version; ~/lean/bin/lean --version
           echo "::notice title=tools::$(swift --version 2>&1 | head -1), $(xcodebuild -version | head -1), $(sysctl -n hw.ncpu) cores, $(df -h / | tail -1 | awk '{print $4}') free"
       - name: sources
         working-directory: app
