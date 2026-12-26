@@ -32,11 +32,11 @@ jobs:
           [ '${{ matrix.part }}' != allcorebefore ] || git checkout .
           git diff --stat
       - id: engine
-        if: !contains(matrix.part, 'core')
+        if: "!contains(matrix.part, 'core')"
         uses: actions/cache@v4
         with: { path: loom/Devkit/gpui/target/release/libloom_gpui.so, key: 'ring-engine-1-${{ env.SOURCE }}' }
       - name: engine
-        if: !contains(matrix.part, 'core') && steps.engine.outputs.cache-hit != 'true'
+        if: "!contains(matrix.part, 'core') && steps.engine.outputs.cache-hit != 'true'"
         working-directory: loom/Devkit/gpui
         run: cargo rustc --release --locked --lib --crate-type cdylib --features capture
       - name: test
