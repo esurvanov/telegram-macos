@@ -1,0 +1,62 @@
+name: Fix on Linux, trial
+on:
+  push: { branches: [try-linux-app], paths: [fix.patch, test-fix.py, .github/workflows/fix.yml] }
+permissions: { contents: read }
+concurrency: { group: linux-fix, cancel-in-progress: true }
+defaults: { run: { shell: bash } }
+env:
+  SOURCE: 781c15562d4551176f1ca27372a832a67ce98e99
+  CALLS: calls-1-7451ff602d2493ed114f3c6675afcc08e84a2227
+jobs:
+  fix:
+    strategy: { fail-fast: false, matrix: { part: [app, test] } }
+    name: ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: trial, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { repository: TelegramMessenger/telegram-macos, ref: '${{ env.SOURCE }}', path: app, persist-credentials: false }
+      - uses: actions/cache/restore@v4
+        with: { path: ~/engine, key: 'engine-1-${{ env.SOURCE }}', fail-on-cache-miss: true }
+      - uses: actions/cache/restore@v4
+        with: { path: "app/core-xprojects/calls/build\napp/core-xprojects/ffmpeg/build", key: '${{ env.CALLS }}', fail-on-cache-miss: true }
+      - if: matrix.part == 'app'
+        uses: actions/cache/restore@v4
+        with: { path: app/packages/TelegramHost/.build, key: 'app-1-${{ env.SOURCE }}-x', restore-keys: 'app-1-${{ env.SOURCE }}-' }
+      - name: prepare
+        working-directory: app
+        run: ../trial/prepare.sh swift
+      - uses: actions/cache/restore@v4
+        with: { path: app/packages/Loom/Devkit/gpui/target/release/libloom_gpui.so, key: 'parts-1-${{ env.SOURCE }}' }
+      - name: patch
+        working-directory: app
+        run: |
+          find . -type f -not -path './packages/TelegramHost/.build/*' -not -path './core-xprojects/*/build/*' -not -path '*/.git/*' -not -path '*/target/*' -print0 | xargs -0 touch -h -d 2020-01-01
+          git apply ../trial/fix.patch && git diff --stat
+      - name: build
+        if: matrix.part == 'app'
+        working-directory: app
+        run: |
+          s=$(date +%s); packages/TelegramHost/build.py --engine ~/engine --only-app 2>&1 | tee ../build.log | tail -40; code=${PIPESTATUS[0]}
+          echo "::notice title=build::exit $code, $(( $(date +%s) - s )) s%0A$(grep -E 'error:|needs the helpers|Build complete' ../build.log | head -12 | cut -c1-250 | awk '{printf "%s%%0A",$0}')"
+          [ "$code" = 0 ] || packages/TelegramHost/build.py --engine ~/engine
+      - name: skin
+        if: matrix.part == 'app'
+        working-directory: app
+        run: python3 -B ../trial/parts.py && ../trial/look-skin.sh "$PWD/../skin"
+      - name: frame
+        if: matrix.part == 'app'
+        run: |
+          cd skin; for f in builtin-window desktop-window desktop-page; do
+            echo "::notice title=$f::$(python3 -c 'import json,sys
+          print("%0A".join(str((x["id"], x["frame"], x.get("label", ""))) for x in json.load(open(sys.argv[1])) if str(x.get("id", "")).startswith(("modal.left", "modal.right", "modal.title", "modal.close", "modal.header", "modal.footer", "modal.accept", "modal.cancel", "navigation"))))' $f.json)"
+          done
+      - if: matrix.part == 'app'
+        uses: actions/upload-artifact@v4
+        with: { name: fixed, path: skin, if-no-files-found: ignore }
+      - name: test
+        if: matrix.part == 'test'
+        working-directory: app
+        run: python3 -B ../trial/test-fix.py

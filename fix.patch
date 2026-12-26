@@ -1,0 +1,95 @@
+diff --git a/Telegram-Mac/packages-integration/hooks/LoomUIInstall.swift b/Telegram-Mac/packages-integration/hooks/LoomUIInstall.swift
+index 1d7d991..92c1c6e 100644
+--- a/Telegram-Mac/packages-integration/hooks/LoomUIInstall.swift
++++ b/Telegram-Mac/packages-integration/hooks/LoomUIInstall.swift
+@@ -214,18 +214,11 @@ func telegramLoomContext(_ selected: TelegramPresentationTheme, tracksTheme: Boo
+     telegramLoomRetheme(&context, selected)
+     return context
+ }
+-private var navigationChromeSubscription: LoomOverrideWatcher.Subscription?
+ func installModalChrome() {
+     LoomModalMorph.reduceMotion = { Platform.current.accessibility.reduceMotion }; LoomModalMorph.primaryScreenHeight = { Platform.current.screens.primary?.frame.height }; LoomImagePipeline.deliverOnMain = ImageDecodeMainDelivery.shared.deliver; LoomImagePipeline.redrawScope = { ImageDecodeRedraw.perform($0) }
+     LoomModalMorph.roundedCornerRadius = { ($0 as? PlatformRoundedSurface)?.cornerRadius }; LoomModalMorph.beep = { Platform.current.sounds.beep() }
+     LoomView.accessibilityTreeEnabled = { Platform.accessibilityTreeEnabled }; LoomView.readingOrder = { Platform.current.accessibility.readingOrder($0, header: $1) }
+     Window.installLoomBridge()
+-    LoomModals.makeContext = { let context = telegramLoomContext(theme); return LoomSkinHost.style?("modal.chrome", context, .bundled) ?? context }; LoomModals.skinned = { LoomSkinHost.chromeDocument($0, screen: $1, resolver: telegramLoomUI.resolver) }
+-    NavigationBarStyle.makeContext = { let context = telegramLoomContext(theme); return LoomSkinHost.style?("navigation.bar", context, .bundled) ?? context }
+-    NavigationBarStyle.skinned = { bundled, controller in
+-        if navigationChromeSubscription == nil, let directory = telegramLoomUI.resolver.directory { navigationChromeSubscription = LoomOverrideWatcher.shared(directory).observe(id: "navigation.bar", prepare: {}) { _ in NavigationBarStyle.refresh() } }
+-        let screen = controller as? LoomScreenController; guard screen?.meta["sensitive"]?.isTruthy != true else { return bundled }
+-        return LoomSkinHost.navigationDocument(bundled, screen: screen?.screenId, resolver: telegramLoomUI.resolver)
+-    }
++    LoomModals.makeContext = { telegramLoomContext(theme) }; NavigationBarStyle.makeContext = LoomModals.makeContext
+ }
+ func installLoomSandboxNatives() { LoomSandboxNatives.installed = LoomSandboxNatives(makeGlass: { Platform.current.glass.loomSurface($0, palette: { presentation.colors }) }, makeGlassGroup: { Platform.current.glass.loomGroup(spacing: $0) }) }
+diff --git a/packages/AppWiring/Tests/AppWiringTests/SkinWiringTests.swift b/packages/AppWiring/Tests/AppWiringTests/SkinWiringTests.swift
+index c551bc5..cc0c015 100644
+--- a/packages/AppWiring/Tests/AppWiringTests/SkinWiringTests.swift
++++ b/packages/AppWiring/Tests/AppWiringTests/SkinWiringTests.swift
+@@ -43,7 +43,10 @@ final class SkinWiringTests: WiringTestCase {
+         defer { try? FileManager.default.removeItem(at: folder) }
+         let environment = LoomUIEnvironment(overrides: folder, requireSignatures: true) { LoomUIContext(theme: .light, localize: { $0 }) }
+         let updates = AppScreenUpdates(resolver: environment.resolver, stamp: AppStamp([:]), source: nil, verify: { _, _, _ in false }) { nil }
++        (LoomModals.skinned, NavigationBarStyle.skinned) = (nil, nil)
+         updates.installWithSkins()
++        XCTAssertNotNil(LoomModals.skinned)
++        XCTAssertNotNil(NavigationBarStyle.skinned)
+         updates.launch()
+         var catalogs: [Value] = []
+         let stop = AppData.skins.0 { catalogs.append($0) }
+diff --git a/packages/InputDataUI/Sources/InputDataUI/LoomModalPresentation.swift b/packages/InputDataUI/Sources/InputDataUI/LoomModalPresentation.swift
+index 451da49..70f0243 100644
+--- a/packages/InputDataUI/Sources/InputDataUI/LoomModalPresentation.swift
++++ b/packages/InputDataUI/Sources/InputDataUI/LoomModalPresentation.swift
+@@ -138,6 +138,7 @@ public enum LoomModals {
+         let key = (ObjectIdentifier(presentation), LoomSkinHost.generation)
+         if let cachedContext, cachedContext.theme == key.0, cachedContext.skin == key.1 { return cachedContext.value }
+         var context = makeContext?() ?? LoomUIContext(theme: .light, localize: { $0 })
++        context = LoomSkinHost.style?("modal.chrome", context, .bundled) ?? context
+         for (name, value) in ContainerLayout.evaluate("fonts", []) {
+             guard case let .record(spec) = value else { continue }
+             let size = spec.dimension("size")
+diff --git a/packages/InputDataUI/Sources/InputDataUI/LoomSkinHost.swift b/packages/InputDataUI/Sources/InputDataUI/LoomSkinHost.swift
+index 2b728d7..576f55d 100644
+--- a/packages/InputDataUI/Sources/InputDataUI/LoomSkinHost.swift
++++ b/packages/InputDataUI/Sources/InputDataUI/LoomSkinHost.swift
+@@ -109,7 +109,6 @@ public enum LoomSkinHost {
+     public static var split: LoomRecord?
+     public static var style: ((String, LoomUIContext, LoomScreenOrigin) -> LoomUIContext)?
+     public private(set) static var generation = 0
+-    private static var chromeSubscription: LoomOverrideWatcher.Subscription?
+     static private(set) var menuResolver: LoomScreenResolver?
+     public static let pushPresentationKey = "*"
+     private static let boxKinds: Set<String> = ["modal", "layer"]
+@@ -266,8 +265,14 @@ public enum LoomSkinHost {
+         LoomScreens.present(navigation, for: window, style: LoomModalStyle(animation, animated: animate))
+         return true
+     }
+-    public static func observeChrome(_ directory: URL) {
+-        chromeSubscription = LoomOverrideWatcher.shared(directory).observe(id: "modal.chrome", prepare: {}) { _ in LoomModals.refreshLayerChrome() }
++    public static func installChrome(_ resolver: LoomScreenResolver, _ watcher: LoomOverrideWatcher) -> [LoomOverrideWatcher.Subscription] {
++        LoomModals.skinned = { chromeDocument($0, screen: $1, resolver: resolver) }
++        NavigationBarStyle.makeContext = NavigationBarStyle.makeContext.map { make in { let context = make(); return style?("navigation.bar", context, .bundled) ?? context } }
++        NavigationBarStyle.skinned = { bundled, controller in
++            let screen = controller as? LoomScreenController
++            return screen?.meta["sensitive"]?.isTruthy == true ? bundled : navigationDocument(bundled, screen: screen?.screenId, resolver: resolver)
++        }
++        return [watcher.observe(id: "modal.chrome", prepare: {}) { _ in LoomModals.refreshLayerChrome() }, watcher.observe(id: "navigation.bar", prepare: {}) { _ in NavigationBarStyle.refresh() }]
+     }
+     public static func refresh(_ resolver: LoomScreenResolver, show: (() -> Void)? = nil) {
+         menuResolver = official && tokens["menuIconGap"] != nil && implemented.contains("MenuRowFrame") ? resolver : nil
+diff --git a/packages/SettingsUI/Sources/SettingsUI/TelegramSkins.swift b/packages/SettingsUI/Sources/SettingsUI/TelegramSkins.swift
+index 888d3c0..9afa6e9 100644
+--- a/packages/SettingsUI/Sources/SettingsUI/TelegramSkins.swift
++++ b/packages/SettingsUI/Sources/SettingsUI/TelegramSkins.swift
+@@ -133,9 +133,8 @@ public final class TelegramSkins {
+         guard Self.isAvailable else { return }
+         self.resolver = resolver
+         if let directory = resolver.directory {
+-            LoomSkinHost.observeChrome(directory)
+             let watcher = LoomOverrideWatcher.shared(directory)
+-            dialogSubscriptions = ["alerts.modal", "input.text"].map { watcher.subscribe(id: $0) {} }
++            dialogSubscriptions = ["alerts.modal", "input.text"].map { watcher.subscribe(id: $0) {} } + LoomSkinHost.installChrome(resolver, watcher)
+         }
+         if resetMonitor == nil {
+             let keyDownMask: UInt64 = 1 << 10
