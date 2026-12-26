@@ -1,37 +1,256 @@
+diff --git a/Devkit/desktop/Sources/LoomDesktop/HostProgram.swift b/Devkit/desktop/Sources/LoomDesktop/HostProgram.swift
+index 7e31a67..641281f 100644
+--- a/Devkit/desktop/Sources/LoomDesktop/HostProgram.swift
++++ b/Devkit/desktop/Sources/LoomDesktop/HostProgram.swift
+@@ -117,8 +117,6 @@ private final class PicturesWindow: LoomRenderWindow {
+     var stage: DesktopStage? { Desktop.stage }
+     var isActive: Bool { true }
+     var isOccluded: Bool { false }
+-    var isFullScreen: Bool? { nil }
+-    var pointer: PointerCapture { .system }
+     var announcements = Announcements()
+ 
+     func perform<T>(_ work: () throws -> T) rethrows -> T { try work() }
 diff --git a/Devkit/desktop/Tests/LoomDesktopTests/InactivePauseTests.swift b/Devkit/desktop/Tests/LoomDesktopTests/InactivePauseTests.swift
-index 25368c0..b4ddb2b 100644
+index 25368c0..690d06d 100644
 --- a/Devkit/desktop/Tests/LoomDesktopTests/InactivePauseTests.swift
 +++ b/Devkit/desktop/Tests/LoomDesktopTests/InactivePauseTests.swift
-@@ -230,6 +230,29 @@ final class InactivePauseTests: DesktopStageTextTestCase {
-         XCTAssertNil(frames.asked)
+@@ -7,29 +7,13 @@ import LoomCore
+ import XCTest
+ 
+ final class InactivePauseTests: DesktopStageTextTestCase {
+-    private final class Frames: LoomRenderWindow {
+-        let id: UInt32 = 0, isOccluded = false
+-        var screen: Screen? { nil }
+-        var shown: [Screen] { [] }
+-        var stage: DesktopStage? { nil }
+-        var announcements = Announcements()
+-        var isActive = false
+-        var asked: Double?
+-
+-        func perform<T>(_ work: () throws -> T) rethrows -> T { try work() }
+-        func retitle(_ title: String) {}
+-        func redraw() {}
+-        func wake(after seconds: Double) { asked = min(asked ?? seconds, seconds) }
+-        func pace(_ seconds: Double) { wake(after: seconds) }
+-        func dragFiles(_ paths: [String], from screen: Screen, picture: () -> (FlightPicture, CGRect)?) -> Bool { false }
+-    }
+-
+     private let size = CGSize(width: 200, height: 160), frame = 1.0 / 60
+     private let dot = "Rect().fill(\"#ff0000\").frame(width: 10, height: 10).keyframes(x: [0, 100], duration: 2, curve: \"linear\", repeat: true)"
+     private var window: LoomViewWindow!
+     private var stage: DesktopStage!
+-    private let frames = Frames()
++    private let frames = TestRenderWindow()
+     private var start = 0.0, time = 0.0, asks = 0
++    private var asked: Double? { [frames.wake, frames.paced].compactMap { $0 }.min() }
+ 
+     override func setUp() {
+         super.setUp()
+@@ -62,7 +46,7 @@ final class InactivePauseTests: DesktopStageTextTestCase {
+ 
+     private func draw(at time: Double) {
+         self.time = time
+-        frames.asked = nil
++        (frames.wake, frames.paced) = (nil, nil)
+         let now = start + time
+         LoomHostMotion.now = { now }
+         stage.arrange(in: size, scale: 1, time: time)
+@@ -71,7 +55,7 @@ final class InactivePauseTests: DesktopStageTextTestCase {
+ 
+     private func run(until end: Double) -> Int {
+         var count = 0
+-        while let next = frames.asked, time + next < end + 0.001 {
++        while let next = asked, time + next < end + 0.001 {
+             draw(at: time + max(next, 0.001))
+             count += 1
+         }
+@@ -101,7 +85,7 @@ final class InactivePauseTests: DesktopStageTextTestCase {
+ 
+     func testAMarkStandsInAWindowThatIsNotInFrontAndGoesOnFromThere() throws {
+         let view = try show(column(lane("typing", dot)))
+-        XCTAssertEqual(try XCTUnwrap(frames.asked), frame, accuracy: 0.0001)
++        XCTAssertEqual(try XCTUnwrap(asked), frame, accuracy: 0.0001)
+         XCTAssertEqual(Double(run(until: 0.4)), 24, accuracy: 1)
+         XCTAssertEqual(try left("typing", of: view), 20, accuracy: 1)
+         XCTAssertEqual(requests { window.isKeyWindow = false }, 1)
+@@ -109,7 +93,7 @@ final class InactivePauseTests: DesktopStageTextTestCase {
+         XCTAssertEqual(run(until: 5), 0)
+         XCTAssertEqual(try left("typing", of: view), 20, accuracy: 1)
+         draw(at: 5)
+-        XCTAssertNil(frames.asked)
++        XCTAssertNil(asked)
+         XCTAssertEqual(try left("typing", of: view), 20, accuracy: 1)
+         XCTAssertEqual(requests { window.isKeyWindow = true }, 1)
+         draw(at: 5)
+@@ -126,7 +110,7 @@ final class InactivePauseTests: DesktopStageTextTestCase {
+         view.updateNow()
+         for time in [1, 1.4, 1.9] {
+             draw(at: time)
+-            XCTAssertNil(frames.asked, "\(time)")
++            XCTAssertNil(asked, "\(time)")
+             XCTAssertEqual(try left("typing", of: view), 0, accuracy: 1, "\(time)")
+         }
+         window.isKeyWindow = true
+@@ -147,7 +131,7 @@ final class InactivePauseTests: DesktopStageTextTestCase {
+         XCTAssertEqual(requests { view.inactivePauseRootId = nil }, 1)
+         for time in [0.8, 1.6] {
+             draw(at: time)
+-            XCTAssertNil(frames.asked, "\(time)")
++            XCTAssertNil(asked, "\(time)")
+             XCTAssertEqual(try left("inside", of: view), 20, accuracy: 1, "\(time)")
+             XCTAssertEqual(try left("outside", of: view), 40, accuracy: 1, "\(time)")
+         }
+@@ -164,9 +148,9 @@ final class InactivePauseTests: DesktopStageTextTestCase {
+         draw(at: 0.2)
+         XCTAssertEqual(try left("mark", of: view), 40, accuracy: 1)
+         XCTAssertLessThan(try left("card", of: view), 10)
+-        XCTAssertNotNil(frames.asked)
++        XCTAssertNotNil(asked)
+         XCTAssertLessThan(run(until: 3), 40)
+-        XCTAssertNil(frames.asked)
++        XCTAssertNil(asked)
+         XCTAssertEqual(try left("card", of: view), 40, accuracy: 1)
      }
  
+@@ -184,13 +168,13 @@ final class InactivePauseTests: DesktopStageTextTestCase {
+             let earlier = try shown()
+             draw(at: 1.7)
+             XCTAssertFalse(try shown() == earlier, mark)
+-            if !mark.hasPrefix("Spinner") { XCTAssertNotNil(frames.asked, mark) }
++            if !mark.hasPrefix("Spinner") { XCTAssertNotNil(asked, mark) }
+             window.isKeyWindow = false
+             draw(at: 1.7)
+             let held = try shown()
+             for time in [1.8, 2.05, 3.1] {
+                 draw(at: time)
+-                XCTAssertNil(frames.asked, "\(mark) at \(time)")
++                XCTAssertNil(asked, "\(mark) at \(time)")
+                 XCTAssertTrue(try shown() == held, "\(mark) at \(time)")
+             }
+             window.isKeyWindow = true
+@@ -203,31 +187,50 @@ final class InactivePauseTests: DesktopStageTextTestCase {
+     func testASpinnerThatIsPartOfAPictureAsksForNoFramesWhileItStands() throws {
+         _ = try show("Spinner().frame(width: 20, height: 20).blur(3)")
+         draw(at: 0.025)
+-        XCTAssertEqual(try XCTUnwrap(frames.asked), 0.015, accuracy: 0.0001)
++        XCTAssertEqual(try XCTUnwrap(asked), 0.015, accuracy: 0.0001)
+         window.isKeyWindow = false
+         for time in [0.025, 0.5, 3] {
+             draw(at: time)
+-            XCTAssertNil(frames.asked, "\(time)")
++            XCTAssertNil(asked, "\(time)")
+         }
+         window.isKeyWindow = true
+         draw(at: 3)
+-        XCTAssertEqual(try XCTUnwrap(frames.asked), 0.015, accuracy: 0.0001)
++        XCTAssertEqual(try XCTUnwrap(asked), 0.015, accuracy: 0.0001)
++    }
++
++    private func arc(at time: Double, of view: LoomView) throws -> Double {
++        draw(at: time)
++        let arc = InfiniteRing.of(try XCTUnwrap(view.element(id: "ring"))).arc(at: time)
++        return Double(arc.end - arc.start)
+     }
+ 
+     func testARingThatStandsShowsANewFractionAtOnce() throws {
+         let view = try show("state progress = 0.25\n" + column("InfiniteProgress(progress, lineWidth: 4).frame(width: 40, height: 40).id(\"ring\")"))
+-        func length(at time: Double) throws -> Double {
+-            draw(at: time)
+-            let arc = InfiniteRing.of(try XCTUnwrap(view.element(id: "ring"))).motion.arc(at: time)
+-            return Double(arc.end - arc.start)
+-        }
+-        XCTAssertEqual(try length(at: 2), 0.25, accuracy: 0.001)
++        XCTAssertEqual(try arc(at: 2, of: view), 0.25, accuracy: 0.001)
+         window.isKeyWindow = false
+-        XCTAssertEqual(try length(at: 2), 0.25, accuracy: 0.001)
++        XCTAssertEqual(try arc(at: 2, of: view), 0.25, accuracy: 0.001)
+         view.runtime.set("progress", .double(0.75))
+         view.updateNow()
+-        XCTAssertEqual(try length(at: 2.1), 0.75, accuracy: 0.001)
+-        XCTAssertNil(frames.asked)
++        XCTAssertEqual(try arc(at: 2.1, of: view), 0.75, accuracy: 0.001)
++        XCTAssertNil(asked)
++    }
++
 +    func testARingThatStandsIsNeverEmpty() throws {
-+        for emptiesWhileItTurns in [false, true] {
-+            let view = try show("state waits = \(emptiesWhileItTurns)\n" + column("if waits { InfiniteProgress(nil, lineWidth: 4).frame(width: 40, height: 40).id(\"ring\") }"))
-+            func length(at time: Double) throws -> Double {
-+                draw(at: time)
-+                let ring = InfiniteRing.of(try XCTUnwrap(view.element(id: "ring"))), arc = ring.arc(at: time)
-+                return Double(arc.end - arc.start)
-+            }
-+            if emptiesWhileItTurns { XCTAssertEqual(try length(at: 2.5), 0, accuracy: 0.01) }
++        for waits in [false, true] {
++            let view = try show("state waits = \(waits)\n" + column("if waits { InfiniteProgress(nil, lineWidth: 4).frame(width: 40, height: 40).id(\"ring\") }"))
++            if waits { XCTAssertEqual(try arc(at: 2.5, of: view), 0, accuracy: 0.01) }
 +            window.isKeyWindow = false
 +            draw(at: 2.5)
 +            view.runtime.set("waits", .bool(true))
 +            view.updateNow()
-+            let held = try length(at: 2.6)
++            let held = try arc(at: 2.6, of: view)
 +            XCTAssertGreaterThan(held, 0.2)
-+            XCTAssertEqual(try length(at: 9), held)
-+            XCTAssertNil(frames.asked)
++            XCTAssertEqual(try arc(at: 9, of: view), held)
++            XCTAssertNil(asked)
 +            window.isKeyWindow = true
-+            XCTAssertEqual(try length(at: 9), held, accuracy: 0.01)
-+            XCTAssertGreaterThan(try length(at: 9.3), held)
++            XCTAssertEqual(try arc(at: 9, of: view), held, accuracy: 0.01)
++            XCTAssertGreaterThan(try arc(at: 9.3, of: view), held)
 +        }
-+    }
-+
+     }
+ 
      func testAFieldHidesItsCaretAndGreysItsSelectionInAWindowThatIsNotInFront() throws {
-         let fields = ["TextField(\"\", text: $text)", "SearchField(\"\", text: $text, chrome: false)"]
-         for (source, theme, grey) in fields.flatMap({ [($0, LoomTheme.light, 0xdc), ($0, LoomTheme.dark, 0x46)] }) {
+@@ -241,7 +244,7 @@ final class InactivePauseTests: DesktopStageTextTestCase {
+                 frames.isActive = inFront
+                 field.edit.select(range)
+                 draw(at: time)
+-                XCTAssertEqual(frames.asked != nil, inFront && range.isEmpty, "\(source) at \(time)")
++                XCTAssertEqual(asked != nil, inFront && range.isEmpty, "\(source) at \(time)")
+                 return try picture("field", of: view).pixels
+             }
+             func isGrey(_ pixels: [UInt8]) -> Bool {
+@@ -271,11 +274,11 @@ final class InactivePauseTests: DesktopStageTextTestCase {
+         draw(at: 0.4)
+         XCTAssertEqual(run(until: 5), 0)
+         draw(at: 5)
+-        XCTAssertNil(frames.asked)
++        XCTAssertNil(asked)
+         XCTAssertEqual(try left("inner", of: host.view), shown, accuracy: 1)
+         view.inactivePauseRootId = "holder"
+         draw(at: 5.1)
+-        XCTAssertNil(frames.asked)
++        XCTAssertNil(asked)
+         view.inactivePauseRootId = "elsewhere"
+         draw(at: 5.1)
+         XCTAssertEqual(Double(run(until: 5.5)), 24, accuracy: 1)
+@@ -314,9 +317,9 @@ final class InactivePauseTests: DesktopStageTextTestCase {
+         let before = try shown(inFront).lefts, held = try shown(behind)
+         XCTAssertEqual(before.count, 3)
+         XCTAssertEqual(held.lefts, before)
+-        XCTAssertNil(frames.asked)
++        XCTAssertNil(asked)
+         XCTAssertGreaterThan(held.replayed, 0)
+         XCTAssertEqual(try shown(behind + [(1.3, true), (1.7, true)]).lefts, before.map { $0 + 20 })
+-        XCTAssertNotNil(frames.asked)
++        XCTAssertNotNil(asked)
+     }
+ }
+diff --git a/Devkit/desktop/Tests/LoomDesktopTests/TestSupport.swift b/Devkit/desktop/Tests/LoomDesktopTests/TestSupport.swift
+index d831887..5c331d9 100644
+--- a/Devkit/desktop/Tests/LoomDesktopTests/TestSupport.swift
++++ b/Devkit/desktop/Tests/LoomDesktopTests/TestSupport.swift
+@@ -149,9 +149,9 @@ extension DesktopStage {
+ 
+ final class TestRenderWindow: LoomRenderWindow {
+     let id: UInt32
+-    var isOccluded = false
++    var isActive = loom_host_active(), isOccluded = false
+     var screen: Screen?
+-    var wake: Double?
++    var wake: Double?, paced: Double?
+     var redraws = 0
+     var offers: [String] = []
+     var cursors: [UInt32] = []
+@@ -170,6 +170,7 @@ final class TestRenderWindow: LoomRenderWindow {
+ 
+     func redraw() { redraws += 1 }
+     func wake(after seconds: Double) { wake = seconds }
++    func pace(_ seconds: Double) { paced = seconds }
+     func retitle(_ title: String) {}
+     func show(cursor: UInt32) { cursors.append(cursor) }
+     func dragFiles(_ paths: [String], from screen: Screen, picture: () -> (FlightPicture, CGRect)?) -> Bool { false }
 diff --git a/Sources/LoomCore/InfiniteProgressMotion.swift b/Sources/LoomCore/InfiniteProgressMotion.swift
 index 81513d8..3f3161f 100644
 --- a/Sources/LoomCore/InfiniteProgressMotion.swift
