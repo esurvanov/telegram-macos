@@ -1,3 +1,4 @@
+# The native libraries of the Mac are built first, the test runs after the pictures
 name: The app with the fix on macOS, trial
 on:
   push: { branches: [try-linux-app], paths: [.github/workflows/mac-app.yml] }

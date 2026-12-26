@@ -39,6 +39,15 @@ jobs:
       - if: steps.nova.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with: { path: app/third-party/widget-sandbox/packages/nova-engine, key: 'mac-nova-1-${{ env.FIX }}' }
+      - uses: actions/cache/restore@v4
+        with: { path: "app/core-xprojects/*/build", key: 'mac-libs-1-${{ runner.arch }}-x', restore-keys: 'mac-libs-1-${{ runner.arch }}-' }
+      - id: libs
+        name: libs
+        working-directory: app
+        run: python3 ../trial/step.py libs ../trial/mac-libs.sh
+      - if: always() && steps.libs.outcome != 'skipped'
+        uses: actions/cache/save@v4
+        with: { path: "app/core-xprojects/*/build", key: 'mac-libs-1-${{ runner.arch }}-${{ github.run_id }}' }
       - id: kept
         uses: actions/cache/restore@v4
         with: { path: ~/engine, key: 'mac-engine-1-${{ runner.arch }}-${{ env.FIX }}' }
@@ -51,7 +60,8 @@ jobs:
         with: { path: ~/engine, key: 'mac-engine-1-${{ runner.arch }}-${{ env.FIX }}' }
       - uses: actions/cache/restore@v4
         with: { path: "app/packages/TelegramHost/.build\napp/packages/AppWiring/.build", key: 'mac-${{ inputs.part }}-1-${{ runner.arch }}-x', restore-keys: 'mac-${{ inputs.part }}-1-${{ runner.arch }}-' }
-      - name: build
+      - id: build
+        name: build
         if: inputs.part == 'app'
         working-directory: app
         run: python3 ../trial/step.py build packages/TelegramHost/build.py --engine ~/engine
@@ -60,7 +70,7 @@ jobs:
         working-directory: app
         run: python3 -B ../trial/look-any.py "$(find -L packages/TelegramHost/.build -path '*Telegram gpui.app/Contents/MacOS/Telegram' | head -1)" ../seen
       - name: test
-        if: inputs.part == 'test'
+        if: ${{ !cancelled() && steps.kept.outcome != 'skipped' && (inputs.part == 'test' || steps.build.outcome == 'success') }}
         working-directory: app
         run: |
           export MACOSX_DEPLOYMENT_TARGET=14.0 LOOM_PORTABLE=1 CARGO_PROFILE_RELEASE_STRIP=false; T="$PWD/../trial/step.py"
