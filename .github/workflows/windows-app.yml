@@ -46,7 +46,7 @@ jobs:
       - name: build
         if: matrix.part == 'app'
         working-directory: app
-        run: python ../trial/step.py build python packages/TelegramHost/build.py --engine D:/e
+        run: for try in 1 2 3 4; do python ../trial/step.py "build $try" python packages/TelegramHost/build.py --engine D:/e && exit 0; sleep 5; done; exit 1
       - name: look
         if: matrix.part == 'app'
         working-directory: app
@@ -58,6 +58,7 @@ jobs:
           python ../trial/step.py native cargo build --release --manifest-path D:/e/native/Cargo.toml
           (cd packages/Loom/Devkit/gpui && cargo rustc --locked --release --lib --crate-type cdylib --features capture && cp target/release/loom_gpui.dll.lib target/release/loom_gpui.lib)
           export PATH="$PWD/packages/Loom/Devkit/gpui/target/release:$PWD/core-xprojects/calls/build/x64/lib:/d/e/native/target/release:$PATH"
+          cp ../trial/setenv-windows.swift packages/AppWiring/Tests/AppWiringTests/SetenvWindows.swift
           python -B ../trial/test-any.py D:/e
       - if: always()
         uses: actions/cache/save@v4
